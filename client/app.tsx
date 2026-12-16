@@ -74,17 +74,38 @@ async function render() {
 // tslint:disable-next-line: no-console
 initFont().then(() => render()).catch((e) => console.log(e));
 
-document.getElementById("root").addEventListener("keypress", (e) => controller.handleKeyPress(e));
-document.getElementById("root").addEventListener("keydown", (e) => controller.handleKeyDown(e));
-document.getElementById("root").addEventListener("keyup", (e) => controller.handleKeyUp(e));
+const root = document.getElementById("root");
+root.addEventListener("keypress", (e) => controller.handleKeyPress(e));
+root.addEventListener("keydown", (e) => controller.handleKeyDown(e));
+root.addEventListener("keyup", (e) => controller.handleKeyUp(e));
 
 // Register wheel handler with { passive: false } so preventDefault() can
 // suppress browser page zoom on Ctrl+scroll / pinch-to-zoom.
-document.getElementById("root").addEventListener(
+root.addEventListener(
   "wheel",
   (e) => inputController.handleWheel(e),
   { passive: false }
 );
+
+// Keep pre-edit text in the browser until the IME commits it.
+let composing = false;
+root.addEventListener("compositionstart", (e) => {
+  if ((e.target as HTMLElement).id === "text-ime") composing = true;
+});
+root.addEventListener("compositionend", (e) => {
+  const input = e.target as HTMLTextAreaElement;
+  if (input.id !== "text-ime") return;
+  composing = false;
+  input.value = "";
+  if (e.data && store.currentTool === store.textTool) store.textTool.insert(e.data);
+});
+root.addEventListener("input", (e) => {
+  const input = e.target as HTMLTextAreaElement;
+  if (input.id !== "text-ime" || composing || (e as InputEvent).isComposing) return;
+  if (input.value && (e as InputEvent).inputType !== "insertFromComposition"
+      && store.currentTool === store.textTool) store.textTool.insert(input.value);
+  input.value = "";
+});
 
 // Use native copy/cut events so the browser handles clipboard permissions.
 // This works across Chrome, Safari, and Firefox (including macOS).
@@ -122,7 +143,9 @@ document.addEventListener("paste", (e) => {
     position = store.selectTool.selectBox.topLeft();
   }
   if (store.toolMode() === ToolMode.TEXT && store.textTool.currentPosition) {
-    position = store.textTool.currentPosition;
+    store.textTool.insert(clipboardText);
+    store.textTool.commit();
+    return;
   }
   const pastedLayer = textToLayer(clipboardText, position);
   store.currentTool.cleanup();

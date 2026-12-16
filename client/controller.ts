@@ -62,7 +62,7 @@ export class Controller {
 
   handleKeyPress(event: KeyboardEvent) {
     // Don't intercept keypresses when an input or textarea is focused.
-    if (isInputTarget(event)) return;
+    if (event.isComposing || isInputTarget(event)) return;
     if (event.keyCode == 8) {
       // Disable navigation back action on backspace.
       event.preventDefault();
@@ -79,9 +79,10 @@ export class Controller {
   }
 
   handleKeyDown(event: KeyboardEvent) {
-    // Don't intercept keypresses when an input or textarea is focused.
-    if (isInputTarget(event)) return;
-    // Override some special characters so that they can be handled in one place.
+    if (event.isComposing || event.keyCode === 229) return;
+    const ime = event.target instanceof HTMLElement && event.target.id === "text-ime";
+    if (!ime && isInputTarget(event)) return;
+
     let specialKeyCode = null;
 
     if (event.altKey) {
@@ -117,7 +118,8 @@ export class Controller {
           // If there's active scratch content (e.g. text being typed), discard it
           // instead of undoing the previous committed action (#332).
           if (store.currentCanvas.scratch.size() > 0) {
-            store.currentTool.cleanup();
+            if (store.currentTool === store.textTool) store.textTool.discard();
+            else store.currentTool.cleanup();
             store.currentCanvas.clearScratch();
             store.currentCanvas.clearSelection();
           } else {
@@ -158,6 +160,7 @@ export class Controller {
       specialKeyCode = constants.KEY_RIGHT;
     }
     if (specialKeyCode != null) {
+      if (ime) event.preventDefault();
       store.currentTool.handleKey(specialKeyCode, getModifierKeys(event));
     }
   }
@@ -258,6 +261,10 @@ export class InputController {
         this.controller.startDrag(pos);
       } else {
         this.controller.startDraw(pos, e);
+        if (store.currentTool === store.textTool) {
+          e.preventDefault();
+          document.getElementById("text-ime").focus({ preventScroll: true });
+        }
       }
     }
   };

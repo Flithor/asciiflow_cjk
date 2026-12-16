@@ -1,3 +1,4 @@
+import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import {
   connect,
   connectable,
@@ -246,7 +247,29 @@ export class DrawSelect extends AbstractDrawFunction {
   }
 
   private moveSelect(position: Vector) {
-    this.selectBox = new Box(this.selectAnchor, position);
+    // Expand until neither vertical edge cuts through a wide glyph.
+    const layer = store.currentCanvas.committed;
+    const box = new Box(this.selectAnchor, position);
+    let left = box.left();
+    let right = box.right();
+    let changed: boolean;
+    do {
+      changed = false;
+      for (let y = box.top(); y <= box.bottom(); y++) {
+        if (layer.get(new Vector(left, y)) === TRAIL) {
+          left--;
+          changed = true;
+        }
+        if (cellWidth(layer.get(new Vector(right, y))) === 2) {
+          right++;
+          changed = true;
+        }
+      }
+    } while (changed);
+    this.selectBox = new Box(
+      new Vector(left, box.top()),
+      new Vector(right, box.bottom())
+    );
     store.currentCanvas.setSelection(this.selectBox);
   }
 

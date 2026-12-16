@@ -1,3 +1,4 @@
+import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import * as constants from "#asciiflow/client/constants";
 import { FONT_SPEC, CHAR_BASELINE } from "#asciiflow/client/font";
 import { store, useAppStore, ToolMode } from "#asciiflow/client/store";
@@ -49,6 +50,14 @@ export const View = ({ ...rest }: React.HTMLAttributes<HTMLCanvasElement>) => {
       "ascii-canvas"
     ) as HTMLCanvasElement;
     render(canvas);
+    const p = store.textTool.currentPosition;
+    if (p) {
+      const screen = cellToScreen(p);
+      const input = document.getElementById("text-ime");
+      input.style.left = Math.max(0, Math.min(dims.w - 2, screen.x)) + "px";
+      input.style.top = Math.max(0, Math.min(dims.h - 20,
+        screen.y - constants.CHAR_PIXELS_V * store.currentCanvas.zoom)) + "px";
+    }
   });
 
   useEffect(() => {
@@ -65,22 +74,30 @@ export const View = ({ ...rest }: React.HTMLAttributes<HTMLCanvasElement>) => {
   }, []);
 
   return (
-    <canvas
-      width={dims.w * dpr}
-      height={dims.h * dpr}
-      tabIndex={0}
-      style={{
-        backgroundColor: colors.background,
-        touchAction: "none",
-        position: "fixed",
-        left: 0,
-        top: 0,
-        width: dims.w,
-        height: dims.h,
-      }}
-      id="ascii-canvas"
-      {...rest}
-    />
+    <>
+      <textarea
+        id="text-ime" tabIndex={-1} aria-label="Diagram text"
+        autoCapitalize="off" autoComplete="off" spellCheck={false}
+        style={{ position: "fixed", opacity: 0, pointerEvents: "none",
+          width: 1, height: 18, padding: 0, border: 0, fontSize: 16 }}
+      />
+      <canvas
+        width={dims.w * dpr}
+        height={dims.h * dpr}
+        tabIndex={0}
+        style={{
+          backgroundColor: colors.background,
+          touchAction: "none",
+          position: "fixed",
+          left: 0,
+          top: 0,
+          width: dims.w,
+          height: dims.h,
+        }}
+        id="ascii-canvas"
+        {...rest}
+      />
+    </>
   );
 };
 
@@ -166,13 +183,16 @@ function render(canvas: HTMLCanvasElement) {
   }
 
   function text(position: Vector, value: string) {
-    if (value !== null && value !== "" && value !== " ") {
-      context.fillStyle = colors.text;
-      context.fillText(
-        value,
-        position.x * constants.CHAR_PIXELS_H - offset.x,
-        (position.y - 1) * constants.CHAR_PIXELS_V - offset.y + CHAR_BASELINE
-      );
+    if (!value || value === TRAIL || value === " ") return;
+    const x = position.x * constants.CHAR_PIXELS_H - offset.x;
+    const y = (position.y - 1) * constants.CHAR_PIXELS_V - offset.y + CHAR_BASELINE;
+    context.fillStyle = colors.text;
+    if (cellWidth(value) === 2) {
+      const width = constants.CHAR_PIXELS_H * 2;
+      const inset = Math.max(0, (width - context.measureText(value).width) / 2);
+      context.fillText(value, x + inset, y, width);
+    } else {
+      context.fillText(value, x, y);
     }
   }
 
@@ -187,14 +207,12 @@ function render(canvas: HTMLCanvasElement) {
     }
   }
   for (const [position, value] of committed.entries()) {
-    const cellValue = committed.get(position);
-    text(position, cellValue);
+    if (scratch.has(position) ||
+        (cellWidth(value) === 2 && scratch.has(position.right()))) continue;
+    text(position, value);
   }
-  for (const [position] of scratch.entries()) {
-    highlight(position, colors.highlight);
-    const cellValue = scratch.get(position);
-    text(position, cellValue);
-  }
+  for (const position of scratch.keys()) highlight(position, colors.highlight);
+  for (const [position, value] of scratch.entries()) text(position, value);
 
   // Show dimensions label while dragging with box, line, or arrow tools.
   const toolMode = store.selectedToolMode;

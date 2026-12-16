@@ -1,3 +1,4 @@
+import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import { LegacyRenderLayer } from "#asciiflow/client/render_layer";
 import { layerToText, textToLayer } from "#asciiflow/client/text_utils";
 import { Vector } from "#asciiflow/client/vector";
@@ -10,15 +11,22 @@ export interface ILayerView {
 
 interface ILayerJSON {
   version: number;
+  erased?: string[];
   x: number;
   y: number;
   text: string;
 }
 export class Layer implements ILayerView {
   public static serialize(value: Layer) {
+    // Plain text loses explicit deletions in persisted undo/redo layers.
+    const erased: string[] = [];
+    for (const [key, glyph] of value.map) {
+      if (glyph === "" || glyph === " ") erased.push(key);
+    }
     // Most efficient format seems to be to just store the drawing as plain text with an offset.
     return JSON.stringify({
       version: 2,
+      erased: erased.length ? erased : undefined,
       x: value
         .entries()
         .reduce((acc, [key]) => Math.min(acc, key.x), Number.MAX_SAFE_INTEGER),
@@ -40,7 +48,9 @@ export class Layer implements ILayerView {
       fixedLayer.setFrom(legacyRenderedLayer);
       return fixedLayer;
     }
-    return textToLayer(object.text, new Vector(object.x, object.y));
+    const layer = textToLayer(object.text, new Vector(object.x, object.y));
+    for (const key of object.erased || []) layer.map.set(key, "");
+    return layer;
   }
 
   public entries() {
@@ -49,7 +59,14 @@ export class Layer implements ILayerView {
   public map = new Map<string, string>();
 
   public delete(position?: Vector) {
+    const other = this.partner(position);
+    if (other) this.map.delete(other.toString());
     this.map.delete(position.toString());
+  }
+
+  partner(position: Vector, value = this.get(position)) {
+    if (value === TRAIL) return position.left();
+    return cellWidth(value) === 2 ? position.right() : null;
   }
 
   public clear() {
@@ -57,7 +74,15 @@ export class Layer implements ILayerView {
   }
 
   public set(position: Vector, value: string) {
-    this.map.set(position.toString(), value);
+    // Copying a lead cell already creates its continuation.
+    if (value === TRAIL) return;
+    const put = (p: Vector, v: string) => {
+      const other = this.partner(p);
+      if (other) this.map.set(other.toString(), "");
+      this.map.set(p.toString(), v);
+    };
+    put(position, value);
+    if (cellWidth(value) === 2) put(position.right(), TRAIL);
   }
 
   public setFrom(layer: ILayerView) {
@@ -90,18 +115,29 @@ export class Layer implements ILayerView {
     const newLayer = new Layer();
     newLayer.map = new Map(this.map.entries());
     const undoLayer = new Layer();
-    Array.from(otherLayer.map.entries()).forEach(([key, newValue]) => {
+    // Remove both halves of overwritten glyphs before placing any new ones.
+    // Capture the original cells once, even for overlapping moves.
+    const touched = new Set(otherLayer.map.keys());
+    for (const key of otherLayer.map.keys()) {
+      if (!this.map.has(key)) continue;
+      const other = this.partner(Vector.fromString(key));
+      if (other) touched.add(other.toString());
+    }
+    for (const key of touched) {
       const oldValue = this.map.get(key);
-      // Spaces and empty strings are deletion characters.
-      if (newValue === "" || newValue === " ") {
-        newLayer.map.delete(key);
-      } else {
-        newLayer.map.set(key, newValue);
+      const next = otherLayer.map.get(key);
+      if (!next || next === " ") newLayer.map.delete(key);
+      else newLayer.map.set(key, next);
+      if (oldValue !== newLayer.map.get(key)) {
+        undoLayer.map.set(key, oldValue || "");
       }
-      if (oldValue !== newValue) {
-        undoLayer.map.set(key, !!oldValue ? oldValue : "");
+    }
+    // Two different wide characters can share an unchanged continuation.
+    for (const [key, value] of undoLayer.map) {
+      if (cellWidth(value) === 2) {
+        undoLayer.map.set(Vector.fromString(key).right().toString(), TRAIL);
       }
-    });
+    }
     return [newLayer, undoLayer];
   }
 }
@@ -118,11 +154,16 @@ export class LayerView implements ILayerView {
   }
 
   get(position: Vector): string {
-    for (let i = this.layers.length; i >= 0; i--) {
-      if (this.layers[i] && this.layers[i].has(position)) {
-        const val = this.layers[i].get(position);
-        if (val === "" || val === " ") {
-          return null;
+    for (let i = this.layers.length - 1; i >= 0; i--) {
+      const layer = this.layers[i];
+      if (layer.has(position)) {
+        const val = layer.get(position);
+        if (!val || val === " ") return null;
+        const partner = layer.partner(position, val);
+        if (partner) {
+          for (let j = i + 1; j < this.layers.length; j++) {
+            if (this.layers[j].has(partner)) return null;
+          }
         }
         return val;
       }
