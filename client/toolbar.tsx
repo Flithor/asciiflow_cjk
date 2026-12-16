@@ -167,14 +167,20 @@ export function Toolbar() {
           <>
             <ActionBtn
               color="var(--color-success)"
-              onClick={() => store.currentCanvas.undo()}
+              onMouseDown={(e) => {
+                if (document.activeElement?.id === "text-ime") e.preventDefault();
+              }}
+              onClick={() => store.undo()}
               title="Undo"
             >
               undo
             </ActionBtn>
             <ActionBtn
               color="var(--color-danger)"
-              onClick={() => store.currentCanvas.redo()}
+              onMouseDown={(e) => {
+                if (document.activeElement?.id === "text-ime") e.preventDefault();
+              }}
+              onClick={() => store.redo()}
               title="Redo"
             >
               redo

@@ -240,6 +240,21 @@ export const store = {
   textTool,
   nullTool,
 
+  undo() {
+    if (store.currentTool === textTool && store.currentCanvas.scratch.size()) {
+      textTool.discard();
+      return;
+    }
+    store.currentCanvas.undo();
+    if (store.currentTool === textTool) textTool.restoreCursor();
+  },
+
+  redo() {
+    if (store.currentTool === textTool && store.currentCanvas.scratch.size()) return;
+    store.currentCanvas.redo();
+    if (store.currentTool === textTool) textTool.restoreCursor();
+  },
+
   // Route
   get route() {
     return useAppStore.getState().route;

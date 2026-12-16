@@ -4,6 +4,7 @@ import styles from "#asciiflow/client/app.module.css";
 import {
   Controller,
   InputController,
+  isInputTarget,
 } from "#asciiflow/client/controller";
 import { Toolbar } from "#asciiflow/client/toolbar";
 import { DrawingId, store, ToolMode, useAppStore } from "#asciiflow/client/store";
@@ -89,6 +90,16 @@ root.addEventListener(
 
 // Keep pre-edit text in the browser until the IME commits it.
 let composing = false;
+function acceptInput(value: string) {
+  if (!value) return;
+  if (store.currentTool === store.textTool) store.textTool.insert(value);
+  if (store.currentTool === store.freeformTool) store.freeformTool.handleKey(value);
+}
+
+function nativeClipboard(event: ClipboardEvent) {
+  return isInputTarget(event) && event.target !== document.getElementById("text-ime");
+}
+
 root.addEventListener("compositionstart", (e) => {
   if ((e.target as HTMLElement).id === "text-ime") composing = true;
 });
@@ -97,19 +108,19 @@ root.addEventListener("compositionend", (e) => {
   if (input.id !== "text-ime") return;
   composing = false;
   input.value = "";
-  if (e.data && store.currentTool === store.textTool) store.textTool.insert(e.data);
+  acceptInput(e.data);
 });
 root.addEventListener("input", (e) => {
   const input = e.target as HTMLTextAreaElement;
   if (input.id !== "text-ime" || composing || (e as InputEvent).isComposing) return;
-  if (input.value && (e as InputEvent).inputType !== "insertFromComposition"
-      && store.currentTool === store.textTool) store.textTool.insert(input.value);
+  if ((e as InputEvent).inputType !== "insertFromComposition") acceptInput(input.value);
   input.value = "";
 });
 
 // Use native copy/cut events so the browser handles clipboard permissions.
 // This works across Chrome, Safari, and Firefox (including macOS).
 document.addEventListener("copy", (e) => {
+  if (nativeClipboard(e)) return;
   if (store.selectTool.selectBox) {
     e.preventDefault();
     const copiedText = layerToText(
@@ -121,6 +132,7 @@ document.addEventListener("copy", (e) => {
 });
 
 document.addEventListener("cut", (e) => {
+  if (nativeClipboard(e)) return;
   if (store.selectTool.selectBox) {
     e.preventDefault();
     const copiedText = layerToText(
@@ -134,6 +146,7 @@ document.addEventListener("cut", (e) => {
 });
 
 document.addEventListener("paste", (e) => {
+  if (nativeClipboard(e)) return;
   e.preventDefault();
   const clipboardText = e.clipboardData.getData("text");
   // Default to the center of the screen.

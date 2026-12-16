@@ -1,13 +1,29 @@
 // Internal continuation cell. Control characters are filtered at input.
 export const TRAIL = "\0";
-const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const segmenter = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  : null;
 
 export function* graphemes(line: string) {
   if (/^[\x00-\x7f]*$/.test(line)) {
     yield* line;
     return;
   }
-  for (const { segment } of segmenter.segment(line)) yield segment;
+  if (segmenter) {
+    for (const { segment } of segmenter.segment(line)) yield segment;
+    return;
+  }
+  // Fall back to code points, preserving combining marks and joined emoji.
+  let cluster = "";
+  for (const char of line) {
+    if (cluster && !/[\p{Mark}\p{Emoji_Modifier}\u200d]/u.test(char)
+        && !cluster.endsWith("\u200d")) {
+      yield cluster;
+      cluster = "";
+    }
+    cluster += char;
+  }
+  if (cluster) yield cluster;
 }
 
 // Ambiguous characters, including box drawing, stay one cell wide.

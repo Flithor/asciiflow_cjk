@@ -37,6 +37,13 @@ export const View = ({ ...rest }: React.HTMLAttributes<HTMLCanvasElement>) => {
   const canvasVersion = useAppStore((s) => s.canvasVersion);
   const route = useAppStore((s) => s.route);
 
+  const tool = useAppStore((s) => s.selectedToolMode);
+  useEffect(() => {
+    if (tool === ToolMode.FREEFORM && !route.shareSpec) {
+      document.getElementById("text-ime").focus({ preventScroll: true });
+    }
+  }, [tool, route]);
+
   const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
   const [dims, setDims] = useState({
     w: document.documentElement.clientWidth,

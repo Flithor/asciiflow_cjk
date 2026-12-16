@@ -10,6 +10,7 @@ export class DrawText extends AbstractDrawFunction {
   public currentPosition: Vector;
   private textLayer = new Layer();
   private newLineAlignment: Vector;
+  private editStart: Vector;
 
   private lead(p: Vector) {
     const view = new LayerView([store.currentCanvas.committed, this.textLayer]);
@@ -22,6 +23,9 @@ export class DrawText extends AbstractDrawFunction {
   }
 
   private place(position: Vector) {
+    if (this.textLayer.size() && !this.editStart) {
+      this.editStart = this.currentPosition;
+    }
     this.currentPosition = position;
     if (this.textLayer.size()) store.currentCanvas.setScratchLayer(this.textLayer);
     store.currentCanvas.setSelection(new Box(position, position));
@@ -75,11 +79,22 @@ export class DrawText extends AbstractDrawFunction {
 
   commit() {
     if (this.textLayer.size()) store.currentCanvas.commitScratch();
+    this.editStart = null;
     this.textLayer = new Layer();
+  }
+
+  restoreCursor() {
+    const selection = store.currentCanvas.selection;
+    if (this.currentPosition && selection && selection.start.equals(selection.end)) {
+      this.start(selection.start);
+    }
   }
 
   discard() {
     this.textLayer = new Layer();
+    store.currentCanvas.clearScratch();
+    if (this.editStart) this.start(this.editStart);
+    this.editStart = null;
   }
 
   cleanup() {

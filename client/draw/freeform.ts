@@ -1,3 +1,4 @@
+import { cellWidth, graphemes } from "#asciiflow/client/width";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
 import { Layer } from "#asciiflow/client/layer";
 import { store } from "#asciiflow/client/store";
@@ -13,6 +14,11 @@ export class DrawFreeform extends AbstractDrawFunction {
   }
 
   move(position: Vector) {
+    // Keep adjacent pointer events from splitting the previous stamp.
+    if (cellWidth(store.freeformCharacter) === 2 &&
+        (this.currentLayer.has(position) || this.currentLayer.has(position.right()))) {
+      return;
+    }
     [this.currentLayer] = new Layer().apply(this.currentLayer);
     this.currentLayer.set(position, store.freeformCharacter);
     store.currentCanvas.setScratchLayer(this.currentLayer);
@@ -27,8 +33,8 @@ export class DrawFreeform extends AbstractDrawFunction {
   }
 
   handleKey(value: string) {
-    if (value && value.length === 1) {
-      // The value is not a special character, so lets use it.
+    if (value && !/[\x00-\x1f\x7f]/.test(value) &&
+        graphemes(value).next().value === value) {
       store.setFreeformCharacter(value);
     }
   }

@@ -6,7 +6,7 @@ import { screenToCell, setCanvasCursor } from "#asciiflow/client/view";
 
 import * as React from "react";
 
-function isInputTarget(event: KeyboardEvent) {
+export function isInputTarget(event: KeyboardEvent | ClipboardEvent) {
   const t = event.target;
   return (
     t instanceof HTMLInputElement ||
@@ -72,7 +72,7 @@ export class Controller {
       // (e.g. ' and / trigger Firefox Quick Find: #202).
       event.preventDefault();
       store.currentTool.handleKey(
-        String.fromCharCode(event.keyCode),
+        event.key,
         getModifierKeys(event)
       );
     }
@@ -113,24 +113,19 @@ export class Controller {
       // so the browser fires those events with proper clipboard permissions.
       if (event.keyCode === 90) {
         if (event.shiftKey) {
-          store.currentCanvas.redo();
+          store.redo();
+        } else if (store.currentTool !== store.textTool && store.currentCanvas.scratch.size()) {
+          store.currentTool.cleanup();
+          store.currentCanvas.clearScratch();
+          store.currentCanvas.clearSelection();
         } else {
-          // If there's active scratch content (e.g. text being typed), discard it
-          // instead of undoing the previous committed action (#332).
-          if (store.currentCanvas.scratch.size() > 0) {
-            if (store.currentTool === store.textTool) store.textTool.discard();
-            else store.currentTool.cleanup();
-            store.currentCanvas.clearScratch();
-            store.currentCanvas.clearSelection();
-          } else {
-            store.currentCanvas.undo();
-          }
+          store.undo();
         }
         // Disable browser-specific behavior on Cmd/Ctrl+Z: https://github.com/lewish/asciiflow/issues/189
         event.preventDefault();
       }
       if (event.keyCode === 89) {
-        store.currentCanvas.redo();
+        store.redo();
         // Disable browser-specific behavior on Cmd/Ctrl+Y: https://github.com/lewish/asciiflow/issues/189
         event.preventDefault();
       }
@@ -261,7 +256,7 @@ export class InputController {
         this.controller.startDrag(pos);
       } else {
         this.controller.startDraw(pos, e);
-        if (store.currentTool === store.textTool) {
+        if (store.currentTool === store.textTool || store.currentTool === store.freeformTool) {
           e.preventDefault();
           document.getElementById("text-ime").focus({ preventScroll: true });
         }
