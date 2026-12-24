@@ -644,6 +644,23 @@ function HelpContent() {
         <span><Kbd>alt</Kbd></span>
         <span>show tool shortcuts</span>
       </div>
+      {!isShared && (
+        <>
+          <div className={styles.helpDivider} />
+          <div className={styles.helpSection}>fix</div>
+          <div className={styles.helpGrid}>
+            <ActionBtn
+              color="var(--color-success)"
+              onClick={() => store.fixZigzagEdges()}
+              title="Auto-find box borders and repair character-width misalignment"
+              data-testid="fix-zigzag-button"
+            >
+              fix zigzag edges
+            </ActionBtn>
+            <span>auto-find box borders and fix zigzag edges from character-width errors</span>
+          </div>
+        </>
+      )}
       <div className={styles.helpDivider} />
       <div className={styles.helpSection}>links</div>
       <div>
