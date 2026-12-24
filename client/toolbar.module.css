@@ -443,7 +443,8 @@
 }
 
 .customSelectChevron {
-  color: var(--color-text-muted);
+  /* Match the trigger's own color (the button is often coloured). */
+  color: inherit;
   margin-left: var(--space-xs);
 }
 

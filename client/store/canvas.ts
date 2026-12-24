@@ -1,5 +1,6 @@
 import { Box } from "#asciiflow/client/common";
 import * as constants from "#asciiflow/client/constants";
+import { findZigzagFixes } from "#asciiflow/client/fix_zigzag";
 import { Layer, LayerView, reflowLayer } from "#asciiflow/client/layer";
 import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import { DrawingId, storageKey } from "#asciiflow/client/store";
@@ -183,6 +184,40 @@ export class CanvasStore {
     writePersistent(this.undoKey, this._undoLayers, new ArrayStringifier(Layer));
     writePersistent(this.redoKey, this._redoLayers, new ArrayStringifier(Layer));
     this.notify();
+  }
+
+  /**
+   * Repair "zigzag" box borders: straighten vertical walls that ended up on
+   * different columns row to row (character-width misalignment). Recorded as a
+   * single undoable edit; returns false when the drawing is already aligned.
+   */
+  public fixZigzagEdges(): boolean {
+    const moves = findZigzagFixes(this._committed);
+    if (moves.length === 0) return false;
+    // Translate the moves into a scratch layer: erase each old cell and place
+    // the glyph at its straightened column.
+    const scratch = new Layer();
+    for (const move of moves) {
+      scratch.set(move.from, " ");
+      scratch.set(move.to, move.value);
+    }
+    const [newLayer, undoLayer] = this._committed.apply(scratch);
+    this._committed = newLayer;
+    writePersistent(this.committedKey, this._committed, Layer);
+    if (undoLayer.size() > 0) {
+      this._undoLayers = [...this._undoLayers, undoLayer];
+      this._undoSelections = [...this._undoSelections, this._selection];
+      writePersistent(
+        this.undoKey,
+        this._undoLayers,
+        new ArrayStringifier(Layer)
+      );
+    }
+    this._redoLayers = [];
+    this._redoSelections = [];
+    writePersistent(this.redoKey, this._redoLayers, new ArrayStringifier(Layer));
+    this.notify();
+    return true;
   }
 
   /**

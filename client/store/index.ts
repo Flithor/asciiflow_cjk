@@ -299,6 +299,12 @@ export const store = {
     if (store.currentTool === textTool) textTool.restoreCursor();
   },
 
+  /** Repair zigzag box borders on the current drawing (undoable). */
+  fixZigzagEdges() {
+    store.currentTool.cleanup();
+    return store.currentCanvas.fixZigzagEdges();
+  },
+
   // Route
   get route() {
     return useAppStore.getState().route;

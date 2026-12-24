@@ -322,7 +322,8 @@
 }
 
 .fontSelectChevron {
-  color: var(--color-text-muted);
+  /* Match the trigger's own color so the caret is never a dim outlier. */
+  color: inherit;
   margin-left: var(--space-xs);
   font-family: var(--font-mono);
 }
