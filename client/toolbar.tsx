@@ -1,6 +1,7 @@
 import { ASCII, UNICODE } from "#asciiflow/client/constants";
 import { ExportPanel } from "#asciiflow/client/export";
 import { BOX_STYLES, getBoxStyle } from "#asciiflow/client/box_style";
+import { isEraserCharacter } from "#asciiflow/client/draw/freeform";
 import { listMonospaceFonts } from "#asciiflow/client/font";
 import { LOREM_LANGUAGES } from "#asciiflow/client/lorem";
 import { TEMPLATES, TEMPLATE_GROUPS, getTemplate } from "#asciiflow/client/templates";
@@ -419,12 +420,23 @@ const shortcutKeys = [
 function DrawPanel() {
   const [expanded, setExpanded] = useState(false);
   const freeformCharacter = useAppStore((s) => s.freeformCharacter);
+  const eraser = isEraserCharacter(freeformCharacter);
 
   return (
     <div className={styles.drawPanel}>
       <div>
         <span className={styles.drawHint}>
-          drawing with <strong style={{ color: "var(--color-orange)" }}>{freeformCharacter}</strong> {"\u2502"} press any key to change
+          {eraser ? (
+            <>use eraser</>
+          ) : (
+            <>
+              drawing with{" "}
+              <strong style={{ color: "var(--color-orange)" }}>
+                {freeformCharacter}
+              </strong>
+            </>
+          )}{" "}
+          {"\u2502"} press any key to change
         </span>
         {" "}
         <button
