@@ -1,6 +1,7 @@
 import { ASCII, UNICODE } from "#asciiflow/client/constants";
 import { ExportPanel } from "#asciiflow/client/export";
 import { listMonospaceFonts } from "#asciiflow/client/font";
+import { LOREM_LANGUAGES } from "#asciiflow/client/lorem";
 import { DrawingId, store, ToolMode, useAppStore } from "#asciiflow/client/store";
 import { FontSelect, useMonospaceFonts } from "#asciiflow/client/ui/font_select";
 import { DrawingStringifier } from "#asciiflow/client/store/drawing_stringifier";
@@ -78,7 +79,10 @@ export function Toolbar() {
   const [panel, setPanel] = usePanel();
 
   function togglePanel(id: PanelId) {
-    setPanel(panel === id ? null : id);
+    const opening = panel !== id;
+    setPanel(opening ? id : null);
+    // Menu panels are not editing surfaces: opening one puts the tool away.
+    if (opening && !isShared) store.clearToolMode();
   }
 
   // Measure the topBar border-box width so the second row can match it.
@@ -96,11 +100,13 @@ export function Toolbar() {
     return () => ro.disconnect();
   }, []);
 
-  // The freeform tool shows its picker in the second row when no panel is open
+  // The freeform / text tools show their pickers in the second row when no panel is open
   const showFreeformPicker =
     !isShared && selectedToolMode === ToolMode.FREEFORM && panel === null;
+  const showTextPanel =
+    !isShared && selectedToolMode === ToolMode.TEXT && panel === null;
 
-  const showSecondRow = panel !== null || showFreeformPicker;
+  const showSecondRow = panel !== null || showFreeformPicker || showTextPanel;
 
   return (
     <div className={styles.topBarWrapper}>
@@ -215,6 +221,7 @@ export function Toolbar() {
           {panel === "export" && <ExportPanel drawingId={route} />}
           {panel === "view" && <ViewPanel />}
           {showFreeformPicker && <DrawPanel />}
+          {showTextPanel && <TextPanel />}
         </div>
       )}
     </div>
@@ -435,6 +442,96 @@ function DrawPanel() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Text panel — mode switch (input caret / lorem ipsum drag-fill) + language
+// ---------------------------------------------------------------------------
+
+function TextPanel() {
+  const textMode = useAppStore((s) => s.textMode);
+  const loremLanguage = useAppStore((s) => s.loremLanguage);
+  const [langOpen, setLangOpen] = useState(false);
+  const selectRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!langOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (selectRef.current && !selectRef.current.contains(e.target as Node)) {
+        setLangOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLangOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [langOpen]);
+
+  return (
+    <div className={styles.textPanel} data-testid="text-panel">
+      <div className={styles.textPanelRow}>
+        <button
+          className={[
+            styles.textModeBtn,
+            textMode === "input" ? styles.textModeBtnActive : "",
+          ].filter(Boolean).join(" ")}
+          onClick={() => store.setTextMode("input")}
+          data-testid="text-mode-input"
+        >
+          input
+        </button>
+        <div className={styles.customSelect} ref={selectRef}>
+          <button
+            className={[
+              styles.textModeBtn,
+              styles.textLoremTrigger,
+              textMode === "lorem" ? styles.textModeBtnActive : "",
+            ].filter(Boolean).join(" ")}
+            onClick={() => setLangOpen((open) => !open)}
+            data-testid="text-mode-lorem"
+          >
+            Lorem ipsum({loremLanguage}){" "}
+            <span className={styles.customSelectChevron}>
+              {langOpen ? "\u25b2" : "\u25bc"}
+            </span>
+          </button>
+          {langOpen && (
+            <div className={styles.customSelectPanel}>
+              {LOREM_LANGUAGES.map((language) => (
+                <button
+                  key={language.code}
+                  className={[
+                    styles.customSelectOption,
+                    language.code === loremLanguage
+                      ? styles.customSelectOptionActive
+                      : "",
+                  ].filter(Boolean).join(" ")}
+                  onClick={() => {
+                    store.setLoremLanguage(language.code);
+                    store.setTextMode("lorem");
+                    setLangOpen(false);
+                  }}
+                >
+                  {language.code === loremLanguage ? "> " : "  "}
+                  {language.code} {language.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <span className={styles.textPanelHint}>
+        {textMode === "lorem"
+          ? "drag a region to fill with lorem ipsum"
+          : "click and type. enter commits, shift+enter newline"}
+      </span>
     </div>
   );
 }
