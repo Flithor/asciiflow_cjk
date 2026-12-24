@@ -135,7 +135,12 @@ export class DrawSelect extends AbstractDrawFunction {
     // Empty interior of a box → move the whole box and its contents.
     const box = findBox(committed, position);
     if (box) {
-      this.setSelection(cellsInBox(committed, box));
+      // Select whole glyphs even before the first move: the right border of a
+      // full-width box owns its continuation cell, which `findBox` does not
+      // include.
+      this.setSelection(
+        cellsInBox(committed, this.coverWideGlyphs(box, committed))
+      );
       this.activeBox = box;
       this.beginDrag(position);
       return;
@@ -175,12 +180,18 @@ export class DrawSelect extends AbstractDrawFunction {
           box.topLeft().add(delta),
           box.bottomRight().add(delta)
         );
+        // The highlight covers whole glyphs, so a full-width border includes
+        // its continuation cell on the right.
+        const covered = this.coverWideGlyphs(
+          moved,
+          store.currentCanvas.committed
+        );
         // Keep the whole rectangle highlighted (its content may not fill it),
         // and keep the cell list for cut/copy. Stay an active box for re-drags.
-        this.selectedCells = cellsInBox(store.currentCanvas.committed, moved);
-        this.selectBox = moved;
+        this.selectedCells = cellsInBox(store.currentCanvas.committed, covered);
+        this.selectBox = covered;
         this.activeBox = moved;
-        store.currentCanvas.setSelection(moved);
+        store.currentCanvas.setSelection(covered);
       } else {
         this.setSelection(
           this.selectedCells.map((cell) => cell.add(delta)),
@@ -208,7 +219,7 @@ export class DrawSelect extends AbstractDrawFunction {
     }
     const box = findBox(committed, position);
     if (box) {
-      return cellsInBox(committed, box);
+      return cellsInBox(committed, this.coverWideGlyphs(box, committed));
     }
     return null;
   }
@@ -240,20 +251,34 @@ export class DrawSelect extends AbstractDrawFunction {
   private startSelect(position: Vector) {
     this.selecting = true;
     this.selectAnchor = position;
-    this.selectBox = new Box(position, position);
+    this.selectBox = this.coverWideGlyphs(
+      new Box(position, position),
+      store.currentCanvas.committed
+    );
     this.selectedCells = [];
     this.activeBox = null;
     store.currentCanvas.setSelection(this.selectBox);
   }
 
   private moveSelect(position: Vector) {
-    // Expand until neither vertical edge cuts through a wide glyph.
-    const layer = store.currentCanvas.committed;
-    const box = new Box(this.selectAnchor, position);
+    // Expand the rectangle so neither vertical edge cuts through a wide glyph.
+    this.selectBox = this.coverWideGlyphs(
+      new Box(this.selectAnchor, position),
+      store.currentCanvas.committed
+    );
+    store.currentCanvas.setSelection(this.selectBox);
+  }
+
+  /**
+   * Expand a rectangle so it covers whole glyphs: the right edge includes the
+   * continuation cell of a full-width glyph (so the highlight aligns to the
+   * glyph's real width), and the left edge backs up to the glyph's lead cell.
+   */
+  private coverWideGlyphs(box: Box, layer: Layer): Box {
     let left = box.left();
     let right = box.right();
-    let changed: boolean;
-    do {
+    let changed = true;
+    while (changed) {
       changed = false;
       for (let y = box.top(); y <= box.bottom(); y++) {
         if (layer.get(new Vector(left, y)) === TRAIL) {
@@ -265,12 +290,8 @@ export class DrawSelect extends AbstractDrawFunction {
           changed = true;
         }
       }
-    } while (changed);
-    this.selectBox = new Box(
-      new Vector(left, box.top()),
-      new Vector(right, box.bottom())
-    );
-    store.currentCanvas.setSelection(this.selectBox);
+    }
+    return new Box(new Vector(left, box.top()), new Vector(right, box.bottom()));
   }
 
   private finishSelect() {
@@ -298,20 +319,26 @@ export class DrawSelect extends AbstractDrawFunction {
     const delta = this.dragEnd.subtract(this.dragStart);
     const committed = store.currentCanvas.committed;
     if (this.activeBox) {
-      store.currentCanvas.setScratchLayer(
-        moveBoxWithAttachments(committed, this.activeBox, this.attachments, delta)
+      const scratch = moveBoxWithAttachments(
+        committed,
+        this.activeBox,
+        this.attachments,
+        delta
       );
-      store.currentCanvas.setSelection(
+      // Highlight whole glyphs at the new home: a full-width border includes
+      // its continuation cell, so the selection aligns to the glyph's width.
+      const covered = this.coverWideGlyphs(
         new Box(
           this.activeBox.topLeft().add(delta),
           this.activeBox.bottomRight().add(delta)
-        )
+        ),
+        scratch
       );
+      store.currentCanvas.setScratchLayerWithSelection(scratch, covered);
     } else {
-      store.currentCanvas.setScratchLayer(
-        moveCells(committed, this.selectedCells, delta)
-      );
-      store.currentCanvas.setSelection(
+      const scratch = moveCells(committed, this.selectedCells, delta);
+      store.currentCanvas.setScratchLayerWithSelection(
+        scratch,
         boundingBox(this.selectedCells.map((cell) => cell.add(delta)))
       );
     }
@@ -418,6 +445,28 @@ export class DrawSelect extends AbstractDrawFunction {
     if (value === KEY_BACKSPACE || value === KEY_DELETE) {
       this.cutSelection();
     }
+  }
+
+  /** Switching into the select tool: take over the highlighted box. */
+  adoptSelection(selection: Box) {
+    const committed = store.currentCanvas.committed;
+    const box = this.coverWideGlyphs(selection, committed);
+    this.selectBox = box;
+    this.selectedCells = cellsInBox(committed, box);
+    this.activeBox = box;
+    this.attachments = [];
+    store.currentCanvas.setSelection(box);
+  }
+
+  /** The drawing was re-flowed (font switch): refit the box we hold. */
+  onReflow() {
+    const selection = store.currentCanvas.selection;
+    if (!this.selectBox || !selection) return;
+    const committed = store.currentCanvas.committed;
+    this.selectBox = selection;
+    this.selectedCells = cellsInBox(committed, selection);
+    this.activeBox = selection;
+    this.attachments = [];
   }
 
   /** Switching away from the select tool — drop the selection and any state. */

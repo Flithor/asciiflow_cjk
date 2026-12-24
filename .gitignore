@@ -1,4 +1,5 @@
 node_modules
+dist
 bazel-*
 yarn-error.log
 user.bazelrc

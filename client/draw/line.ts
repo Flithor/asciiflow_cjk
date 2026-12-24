@@ -8,7 +8,8 @@ import { UNICODE } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
 import { line } from "#asciiflow/client/draw/utils";
-import { Layer, LayerView } from "#asciiflow/client/layer";
+import { Layer, LayerView, adjacentCell } from "#asciiflow/client/layer";
+import { cellWidth } from "#asciiflow/client/width";
 import { cellContext } from "#asciiflow/client/render_layer";
 import { snap } from "#asciiflow/client/snap";
 import { IModifierKeys, store } from "#asciiflow/client/store";
@@ -63,28 +64,38 @@ export class DrawLine extends AbstractDrawFunction {
       (horizontalStart || verticalEnd) !==
       (modifierKeys.ctrl || modifierKeys.shift);
 
-    layer.setFrom(line(this.startPosition, this.endPosition, horizontalFirst));
+    // Full-width fonts draw the line glyphs across two cells: align the end to
+    // that step so consecutive glyphs tile (a horizontal leg starts at
+    // `start.x`). Vertical-only lines keep their column unchanged.
+    const step = cellWidth(UNICODE.lineHorizontal);
+    const endPosition = new Vector(
+      this.startPosition.x +
+        Math.trunc((this.endPosition.x - this.startPosition.x) / step) * step,
+      this.endPosition.y
+    );
+
+    layer.setFrom(line(this.startPosition, endPosition, horizontalFirst));
 
     if (this.isArrow) {
       layer.set(
-        this.endPosition,
+        endPosition,
         (() => {
-          if (this.endPosition.x === this.startPosition.x) {
-            return this.endPosition.y < this.startPosition.y
+          if (endPosition.x === this.startPosition.x) {
+            return endPosition.y < this.startPosition.y
               ? characters.arrowUp
               : characters.arrowDown;
           }
-          if (this.endPosition.y === this.startPosition.y) {
-            return this.endPosition.x < this.startPosition.x
+          if (endPosition.y === this.startPosition.y) {
+            return endPosition.x < this.startPosition.x
               ? characters.arrowLeft
               : characters.arrowRight;
           }
           if (horizontalFirst) {
-            return this.endPosition.y < this.startPosition.y
+            return endPosition.y < this.startPosition.y
               ? characters.arrowUp
               : characters.arrowDown;
           } else {
-            return this.endPosition.x > this.startPosition.x
+            return endPosition.x > this.startPosition.x
               ? characters.arrowRight
               : characters.arrowLeft;
           }
@@ -94,13 +105,14 @@ export class DrawLine extends AbstractDrawFunction {
     // Start or end characters may not just be lines, if adjacent cells have any incoming connections
     // then we connect to them, and then remove any unnecessary connections (if possible).
     const combined = new LayerView([store.currentCanvas.committed, layer]);
+    const combinedAt = (position: Vector) => combined.get(position);
     for (const position of this.isArrow
       ? [this.startPosition]
-      : [this.startPosition, this.endPosition]) {
+      : [this.startPosition, endPosition]) {
       const incomingConnections = Direction.ALL.filter(
         (direction) =>
           connects(
-            combined.get(position.add(direction)),
+            combined.get(adjacentCell(position, direction, combinedAt)),
             direction.opposite()
           ) && connectable(layer.get(position), direction)
       );

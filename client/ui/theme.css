@@ -35,6 +35,7 @@
   --color-canvas-text: #2e3440;
   --color-canvas-highlight: #e5e9f0;
   --color-canvas-selection: #81a1c1;
+  --color-canvas-caret: #eceff4;
 
   /* Spacing */
   --space-xs: 2px;
@@ -79,4 +80,5 @@
   --color-canvas-text: #d8dee9;
   --color-canvas-highlight: #3b4252;
   --color-canvas-selection: #434c5e;
+  --color-canvas-caret: #ebcb8b;
 }

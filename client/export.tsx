@@ -5,6 +5,7 @@ import { layerToText } from "#asciiflow/client/text_utils";
 import {
   Toast,
 } from "#asciiflow/client/ui/components";
+import { FontPicker } from "#asciiflow/client/ui/font_select";
 import * as React from "react";
 
 export interface IExportConfig {
@@ -95,6 +96,7 @@ export function ExportPanel({
   const [toastOpen, setToastOpen] = React.useState(false);
   const exportConfig = useAppStore((s) => s.exportConfig);
   const canvasVersion = useAppStore((s) => s.canvasVersion);
+  const fontFamily = useAppStore((s) => s.fontFamily);
 
   const drawingText = applyConfig(
     layerToText(store.canvas(drawingId).committed),
@@ -106,6 +108,10 @@ export function ExportPanel({
       <div className={styles.exportPanel} data-testid="export-dialog">
         <div className={styles.exportRow}>
           <div className={styles.exportOptions}>
+            <div className={styles.exportSelect}>
+              <span className={styles.exportSelectLabel}>font:</span>
+              <FontPicker />
+            </div>
             <TermSelect
               label="character set:"
               color="var(--color-cyan)"
@@ -173,6 +179,7 @@ export function ExportPanel({
             <pre
               className={styles.exportPreviewText}
               data-testid="export-text"
+              style={{ fontFamily: `"${fontFamily.replace(/"/g, "")}", monospace` }}
             >
               {drawingText}
             </pre>

@@ -1,6 +1,7 @@
 import { CellContext } from "#asciiflow/client/common";
 import { Characters } from "#asciiflow/client/constants";
-import { ILayerView } from "#asciiflow/client/layer";
+import { Direction } from "#asciiflow/client/direction";
+import { ILayerView, adjacentCell, glyphLead } from "#asciiflow/client/layer";
 import { Vector } from "#asciiflow/client/vector";
 import * as constants from "#asciiflow/client/constants";
 
@@ -257,28 +258,22 @@ export class LegacyRenderLayer implements ILayerView {
 }
 
 export function cellContext(position: Vector, layer: ILayerView): CellContext {
-  const left = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.left())
-  );
-  const right = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.right())
-  );
-  const up = constants.ALL_SPECIAL_VALUES.includes(layer.get(position.up()));
-  const down = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.down())
-  );
-  const leftup = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.left().up())
-  );
-  const leftdown = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.left().down())
-  );
-  const rightup = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.right().up())
-  );
-  const rightdown = constants.ALL_SPECIAL_VALUES.includes(
-    layer.get(position.right().down())
-  );
+  const valueAt = (p: Vector) => layer.get(p);
+  // Step across wide glyphs so full-width box drawing still sees its
+  // neighbours rather than its own continuation cell.
+  const lead = glyphLead(position, valueAt);
+  const leftPosition = adjacentCell(lead, Direction.LEFT, valueAt);
+  const rightPosition = adjacentCell(lead, Direction.RIGHT, valueAt);
+  const isSpecial = (p: Vector) =>
+    constants.ALL_SPECIAL_VALUES.includes(layer.get(p));
+  const left = isSpecial(leftPosition);
+  const right = isSpecial(rightPosition);
+  const up = isSpecial(lead.up());
+  const down = isSpecial(lead.down());
+  const leftup = isSpecial(leftPosition.up());
+  const leftdown = isSpecial(leftPosition.down());
+  const rightup = isSpecial(rightPosition.up());
+  const rightdown = isSpecial(rightPosition.down());
   return new CellContext(
     left,
     right,

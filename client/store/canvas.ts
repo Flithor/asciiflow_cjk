@@ -1,6 +1,7 @@
 import { Box } from "#asciiflow/client/common";
 import * as constants from "#asciiflow/client/constants";
-import { Layer, LayerView } from "#asciiflow/client/layer";
+import { Layer, LayerView, reflowLayer } from "#asciiflow/client/layer";
+import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import { DrawingId, storageKey } from "#asciiflow/client/store";
 import { DrawingStringifier } from "#asciiflow/client/store/drawing_stringifier";
 import { ArrayStringifier, IStringifier, JSONStringifier } from "#asciiflow/common/stringifiers";
@@ -150,6 +151,80 @@ export class CanvasStore {
     this.notify();
   }
 
+  /**
+   * Rescale the cached pixel offset after the character cell size changed
+   * (font switch), so the same cell stays at the centre of the viewport.
+   */
+  public rescaleOffset(previousWidth: number, previousHeight: number) {
+    if (previousWidth > 0 && previousHeight > 0) {
+      this._offset = {
+        x: (this._offset.x / previousWidth) * constants.CHAR_PIXELS_H,
+        y: (this._offset.y / previousHeight) * constants.CHAR_PIXELS_V,
+      };
+    }
+    this.notify();
+  }
+
+  /**
+   * Re-flow every layer after the character width classification changed (font
+   * switch): glyphs that shrank leave a blank placeholder, glyphs that grew push
+   * the rest of the row right. Committed, scratch, undo and redo layers all move
+   * together so the history stays consistent.
+   */
+  public reflowLayers() {
+    reflowLayer(this._committed);
+    reflowLayer(this._scratch);
+    for (const layer of this._undoLayers) reflowLayer(layer);
+    for (const layer of this._redoLayers) reflowLayer(layer);
+    if (this._selection) {
+      this._selection = this.fitSelection(this._selection);
+    }
+    writePersistent(this.committedKey, this._committed, Layer);
+    writePersistent(this.undoKey, this._undoLayers, new ArrayStringifier(Layer));
+    writePersistent(this.redoKey, this._redoLayers, new ArrayStringifier(Layer));
+    this.notify();
+  }
+
+  /**
+   * Refit a selection box to the glyphs it covers after a re-flow changed the
+   * character widths: never start inside a glyph, cover a wide glyph's
+   * continuation cell, and drop trailing cells that no longer hold a glyph
+   * (a wide glyph that became half-width leaves its old continuation cell
+   * behind as a blank).
+   */
+  private fitSelection(box: Box): Box {
+    const view = this.combined;
+    let left = box.left();
+    let right = box.right();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let y = box.top(); y <= box.bottom(); y++) {
+        if (view.get(new Vector(left, y)) === TRAIL) {
+          left--;
+          changed = true;
+        }
+        if (cellWidth(view.get(new Vector(right, y))) === 2) {
+          right++;
+          changed = true;
+        }
+      }
+    }
+    while (right > left) {
+      let blank = true;
+      for (let y = box.top(); y <= box.bottom(); y++) {
+        const value = view.get(new Vector(right, y));
+        if (value && value !== " ") {
+          blank = false;
+          break;
+        }
+      }
+      if (!blank) break;
+      right--;
+    }
+    return new Box(new Vector(left, box.top()), new Vector(right, box.bottom()));
+  }
+
   get scratch() {
     return this._scratch;
   }
@@ -195,6 +270,20 @@ export class CanvasStore {
       this._pendingSelection = this._selection;
     }
     this._scratch = layer;
+    this.notify();
+  }
+
+  /**
+   * Replace the scratch layer and the selection in one step. Used by drag
+   * frames: notifying twice would paint the moved content once with the old
+   * selection and again with the new one, which shows up as flicker.
+   */
+  setScratchLayerWithSelection(layer: Layer, selection: Box) {
+    if (this._scratch.size() === 0 && layer.size() > 0) {
+      this._pendingSelection = this._selection;
+    }
+    this._scratch = layer;
+    this._selection = selection;
     this.notify();
   }
 

@@ -6,6 +6,12 @@ import { DrawNull } from "#asciiflow/client/draw/null";
 import { DrawSelect } from "#asciiflow/client/draw/select";
 import { DrawText } from "#asciiflow/client/draw/text";
 import { IExportConfig } from "#asciiflow/client/export";
+import {
+  CHAR_PIXELS_H,
+  CHAR_PIXELS_V,
+  DEFAULT_FONT_FAMILY,
+  initFont,
+} from "#asciiflow/client/font";
 import { CanvasStore } from "#asciiflow/client/store/canvas";
 import {
   ArrayStringifier,
@@ -137,6 +143,7 @@ export interface AppState {
   localDrawingIds: DrawingId[];
   darkMode: boolean;
   showGrid: boolean;
+  fontFamily: string;
 
   // Bumped whenever a CanvasStore mutates, so React can re-render.
   canvasVersion: number;
@@ -168,6 +175,7 @@ function initialState(): AppState {
         window.matchMedia("(prefers-color-scheme: dark)").matches
     ),
     showGrid: readPersistent("showGrid", true),
+    fontFamily: readPersistent("fontFamily", DEFAULT_FONT_FAMILY),
     canvasVersion: 0,
   };
 }
@@ -286,8 +294,18 @@ export const store = {
   setToolMode(toolMode: ToolMode) {
     const state = useAppStore.getState();
     if (state.selectedToolMode !== toolMode) {
+      const selection = store.currentCanvas.selection;
       store.currentTool.cleanup();
       useAppStore.setState({ selectedToolMode: toolMode });
+      // Hand the highlighted box over to the new tool (text and select both
+      // show a box at the cursor), so the cursor position looks the same
+      // before and after the switch. Tools that have no selection drop it.
+      const tool = store.currentTool;
+      if (selection && tool.adoptSelection) {
+        tool.adoptSelection(selection);
+      } else if (store.currentCanvas.selection) {
+        store.currentCanvas.clearSelection();
+      }
     }
   },
 
@@ -352,6 +370,30 @@ export const store = {
   },
   setShowGrid(value: boolean) {
     setPersistent("showGrid", value);
+  },
+
+  // Canvas font family (persistent). Re-measures cell metrics and glyph widths
+  // for the new stack, and rescales cached canvas offsets to the new cell size.
+  get fontFamily() {
+    return useAppStore.getState().fontFamily;
+  },
+  async setFontFamily(value: string) {
+    if (!value || value === useAppStore.getState().fontFamily) return;
+    const previousWidth = CHAR_PIXELS_H;
+    const previousHeight = CHAR_PIXELS_V;
+    setPersistent("fontFamily", value);
+    await initFont(value);
+    canvases.forEach((canvas) => {
+      canvas.rescaleOffset(previousWidth, previousHeight);
+      // Glyph widths may have changed (full-width box drawing, ambiguous
+      // symbols): re-flow the drawing so nothing overlaps or shifts columns.
+      canvas.reflowLayers();
+    });
+    // The re-flow refitted the selection to the new widths — let the active
+    // tool resync the caret / selection it remembers.
+    const tool = store.currentTool;
+    if (tool.onReflow) tool.onReflow();
+    notifyCanvas();
   },
 
   // Unicode (persistent)

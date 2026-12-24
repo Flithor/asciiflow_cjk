@@ -1,6 +1,8 @@
 import { ASCII, UNICODE } from "#asciiflow/client/constants";
 import { ExportPanel } from "#asciiflow/client/export";
+import { listMonospaceFonts } from "#asciiflow/client/font";
 import { DrawingId, store, ToolMode, useAppStore } from "#asciiflow/client/store";
+import { FontSelect, useMonospaceFonts } from "#asciiflow/client/ui/font_select";
 import { DrawingStringifier } from "#asciiflow/client/store/drawing_stringifier";
 import {
   Button,
@@ -279,47 +281,95 @@ function Sep() {
 function ViewPanel() {
   const darkMode = useAppStore((s) => s.darkMode);
   const showGrid = useAppStore((s) => s.showGrid);
+  // Subscribe to canvas mutations so the zoom readout stays in sync.
   const canvasVersion = useAppStore((s) => s.canvasVersion);
   const zoom = store.currentCanvas.zoom;
   const zoomPct = Math.round(zoom * 100);
 
+  // Monospace families offered in the font selector. The curated list is probed
+  // on mount; "system fonts" additionally enumerates installed families through
+  // the Local Font Access API (needs a click for the permission prompt).
+  const { fontFamily, setFonts, options: fontOptions } = useMonospaceFonts();
+  const [loadingFonts, setLoadingFonts] = useState(false);
+  const [fontNotice, setFontNotice] = useState<string | null>(null);
+
+  async function loadSystemFonts() {
+    setLoadingFonts(true);
+    setFontNotice(null);
+    try {
+      const { families, fromSystem } = await listMonospaceFonts(true);
+      setFonts(families);
+      setFontNotice(
+        fromSystem
+          ? `${families.length} installed monospace fonts loaded`
+          : `system fonts unavailable here — showing ${families.length} probed monospace fonts`
+      );
+    } finally {
+      setLoadingFonts(false);
+    }
+  }
+
   return (
     <div className={styles.viewPanel}>
-      <span className={styles.viewLabel}>
-        zoom: <span className={styles.viewValue}>{zoomPct}%</span>
-      </span>
-      <ActionBtn
-        color="var(--color-cyan)"
-        onClick={() => store.currentCanvas.resetZoom()}
-      >
-        reset
-      </ActionBtn>
-      <ActionBtn
-        color="var(--color-orange)"
-        onClick={() => store.currentCanvas.recenter()}
-      >
-        recenter
-      </ActionBtn>
-      <span className={styles.sep}>{"\u2502"}</span>
-      <span className={styles.viewLabel}>
-        grid: <span className={styles.viewValue}>{showGrid ? "on" : "off"}</span>
-      </span>
-      <ActionBtn
-        color="var(--color-success)"
-        onClick={() => store.setShowGrid(!showGrid)}
-      >
-        {showGrid ? "hide" : "show"}
-      </ActionBtn>
-      <span className={styles.sep}>{"\u2502"}</span>
-      <span className={styles.viewLabel}>
-        {darkMode ? "dark" : "light"} mode
-      </span>
-      <ActionBtn
-        color="var(--color-warning)"
-        onClick={() => store.setDarkMode(!darkMode)}
-      >
-        {darkMode ? "go light" : "go dark"}
-      </ActionBtn>
+      <div className={styles.viewRow}>
+        <span className={styles.viewLabel}>
+          zoom: <span className={styles.viewValue}>{zoomPct}%</span>
+        </span>
+        <ActionBtn
+          color="var(--color-cyan)"
+          onClick={() => store.currentCanvas.resetZoom()}
+        >
+          reset
+        </ActionBtn>
+        <ActionBtn
+          color="var(--color-orange)"
+          onClick={() => store.currentCanvas.recenter()}
+        >
+          recenter
+        </ActionBtn>
+        <span className={styles.sep}>{"\u2502"}</span>
+        <span className={styles.viewLabel}>
+          grid: <span className={styles.viewValue}>{showGrid ? "on" : "off"}</span>
+        </span>
+        <ActionBtn
+          color="var(--color-success)"
+          onClick={() => store.setShowGrid(!showGrid)}
+        >
+          {showGrid ? "hide" : "show"}
+        </ActionBtn>
+        <span className={styles.sep}>{"\u2502"}</span>
+        <span className={styles.viewLabel}>
+          {darkMode ? "dark" : "light"} mode
+        </span>
+        <ActionBtn
+          color="var(--color-warning)"
+          onClick={() => store.setDarkMode(!darkMode)}
+        >
+          {darkMode ? "go light" : "go dark"}
+        </ActionBtn>
+      </div>
+      <div className={styles.viewRow}>
+        <span className={styles.viewLabel}>font:</span>
+        <FontSelect
+          value={fontFamily}
+          options={fontOptions}
+          onChange={(value) => {
+            void store.setFontFamily(value);
+          }}
+        />
+        <ActionBtn
+          color="var(--color-cyan)"
+          onClick={() => {
+            void loadSystemFonts();
+          }}
+          title="List installed monospace fonts (asks for font access permission)"
+        >
+          {loadingFonts ? "loading" : "system fonts"}
+        </ActionBtn>
+        {fontNotice && (
+          <span className={styles.viewNotice}>{fontNotice}</span>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { UNICODE } from "#asciiflow/client/constants";
 import { Layer } from "#asciiflow/client/layer";
 import { Vector } from "#asciiflow/client/vector";
+import { cellWidth } from "#asciiflow/client/width";
 
 export function line(
   startPosition: Vector,
@@ -68,7 +69,10 @@ function straightLine(startPosition: Vector, endPosition: Vector) {
   if (startPosition.y === endPosition.y) {
     const left = Math.min(startPosition.x, endPosition.x);
     const right = Math.max(startPosition.x, endPosition.x);
-    for (let x = left; x <= right; x++) {
+    // A full-width font draws the horizontal glyph across two cells, so step by
+    // its width instead of overwriting its own continuation cell.
+    const step = cellWidth(UNICODE.lineHorizontal);
+    for (let x = left; x <= right; x += step) {
       layer.set(new Vector(x, startPosition.y), UNICODE.lineHorizontal);
     }
   }

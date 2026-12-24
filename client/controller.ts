@@ -154,6 +154,15 @@ export class Controller {
     if (event.keyCode === 39) {
       specialKeyCode = constants.KEY_RIGHT;
     }
+    if (event.keyCode === 36) {
+      specialKeyCode = constants.KEY_HOME;
+      // Don't let the browser scroll the page.
+      event.preventDefault();
+    }
+    if (event.keyCode === 35) {
+      specialKeyCode = constants.KEY_END;
+      event.preventDefault();
+    }
     if (specialKeyCode != null) {
       if (ime) event.preventDefault();
       store.currentTool.handleKey(specialKeyCode, getModifierKeys(event));

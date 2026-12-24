@@ -5,6 +5,30 @@ import { test, expect } from "@playwright/test";
 // ---------------------------------------------------------------------------
 
 /**
+ * Fails if the page's main thread stops responding for `timeoutMs`.
+ *
+ * A drawing-tool regression that loops forever on commit freezes the UI and
+ * shows up only as an opaque Playwright timeout later on. Checking right after
+ * an interaction turns that into a clear failure ("page did not respond within
+ * 5000ms").
+ */
+async function expectResponsive(page, timeoutMs = 5000) {
+  const probe = page.evaluate(() => true).then(() => "ok");
+  const timeout = page
+    .waitForTimeout(timeoutMs)
+    .then(() => `page did not respond within ${timeoutMs}ms`);
+  expect(await Promise.race([probe, timeout])).toBe("ok");
+}
+
+// Every test ends with a responsiveness check so a hung main thread fails the
+// test that caused it rather than the next one.
+test.afterEach(async ({ page }) => {
+  if (!page.isClosed()) {
+    await expectResponsive(page);
+  }
+});
+
+/**
  * Query the measured character cell dimensions from the app's test bridge.
  * Cached per page after the first call.
  */
@@ -237,6 +261,30 @@ test("type multiline text", async ({ page }) => {
 
   const text = await getCommittedText(page);
   expect(text.split("\n")).toEqual(["AB", "CD"]);
+});
+
+test("pasted text stays editable until Enter", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await selectTool(page, "text");
+  await clickCell(page, 0, 0);
+
+  await page.evaluate(() => navigator.clipboard.writeText("中文ab"));
+  const rv = await getRenderedVersion(page);
+  await page.keyboard.press("Control+v");
+  await waitForRender(page, rv);
+
+  // Still in the text layer: backspace removes the pasted glyphs one by one,
+  // including the full-width ones.
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(120);
+  }
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+
+  const text = await getCommittedText(page);
+  expect(text).toBe("中");
 });
 
 // ---------------------------------------------------------------------------

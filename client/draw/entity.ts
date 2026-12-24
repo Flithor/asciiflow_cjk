@@ -7,9 +7,14 @@ import {
 import { Box } from "#asciiflow/client/common";
 import { UNICODE } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
-import { Layer } from "#asciiflow/client/layer";
+import {
+  Layer,
+  adjacentCell,
+  glyphLead,
+} from "#asciiflow/client/layer";
 import { snap } from "#asciiflow/client/snap";
 import { Vector } from "#asciiflow/client/vector";
+import { TRAIL, cellWidth } from "#asciiflow/client/width";
 
 const H = UNICODE.lineHorizontal;
 const V = UNICODE.lineVertical;
@@ -61,7 +66,9 @@ export interface LineTip {
 }
 
 export function detectLineTip(layer: Layer, position: Vector): LineTip | null {
-  const value = layer.get(position);
+  const valueAt = (p: Vector) => layer.get(p);
+  const lead = glyphLead(position, valueAt);
+  const value = layer.get(lead);
   let axis: "horizontal" | "vertical" | null = null;
   if (value === H) {
     axis = "horizontal";
@@ -83,13 +90,13 @@ export function detectLineTip(layer: Layer, position: Vector): LineTip | null {
 
   // A tip connects to the line body on exactly one side.
   const connected = dirs.filter((d) =>
-    connects(layer.get(position.add(d)), d.opposite())
+    connects(layer.get(adjacentCell(lead, d, valueAt)), d.opposite())
   );
   if (connected.length !== 1) {
     return null;
   }
   return {
-    tip: position,
+    tip: lead,
     axis,
     bodyDir: connected[0],
     arrow: isArrow(value) ? value : null,
@@ -108,12 +115,13 @@ export function traceLineFromTip(
   bodyDir: Direction
 ): { cells: Vector[]; anchor: Vector } {
   const cells: Vector[] = [tip];
-  let current = tip.add(bodyDir);
+  const valueAt = (p: Vector) => layer.get(p);
+  let current = adjacentCell(tip, bodyDir, valueAt);
   for (let steps = 0; steps < 1000; steps++) {
     const value = layer.get(current);
     if (value === straightCharFor(bodyDir)) {
       cells.push(current);
-      current = current.add(bodyDir);
+      current = adjacentCell(current, bodyDir, valueAt);
       continue;
     }
     // First corner → it's the pivot; include it and stop.
@@ -155,11 +163,28 @@ function ray(
   let position = from;
   for (let i = 0; i < RAY_LIMIT; i++) {
     position = position.add(direction);
-    if (predicate(layer.get(position))) {
+    const value = layer.get(position);
+    if (value === TRAIL) {
+      // The cell belongs to the wide glyph on its left: test the glyph itself
+      // (covers a wide horizontal border scanned from a continuation column).
+      const lead = position.left();
+      if (predicate(layer.get(lead))) {
+        return lead;
+      }
+      continue;
+    }
+    if (predicate(value)) {
       return position;
     }
   }
   return null;
+}
+
+/** Box-drawing cell, including the continuation cell of a wide glyph. */
+function isBoxCell(layer: Layer, position: Vector): boolean {
+  const value = layer.get(position);
+  if (isBoxDrawing(value)) return true;
+  return value === TRAIL && isBoxDrawing(layer.get(position.left()));
 }
 
 function verifyPerimeter(layer: Layer, box: Box): boolean {
@@ -168,12 +193,12 @@ function verifyPerimeter(layer: Layer, box: Box): boolean {
   const top = box.top();
   const bottom = box.bottom();
   for (let x = left; x <= right; x++) {
-    if (!isBoxDrawing(layer.get(new Vector(x, top)))) return false;
-    if (!isBoxDrawing(layer.get(new Vector(x, bottom)))) return false;
+    if (!isBoxCell(layer, new Vector(x, top))) return false;
+    if (!isBoxCell(layer, new Vector(x, bottom))) return false;
   }
   for (let y = top; y <= bottom; y++) {
-    if (!isBoxDrawing(layer.get(new Vector(left, y)))) return false;
-    if (!isBoxDrawing(layer.get(new Vector(right, y)))) return false;
+    if (!isBoxCell(layer, new Vector(left, y))) return false;
+    if (!isBoxCell(layer, new Vector(right, y))) return false;
   }
   return true;
 }
@@ -226,7 +251,7 @@ function borderComponent(layer: Layer, start: Vector): Vector[] | null {
       return null;
     }
     for (const d of Direction.ALL) {
-      const next = current.add(d);
+      const next = adjacentCell(current, d, (p) => layer.get(p));
       const key = next.toString();
       if (!seen.has(key) && isBoxDrawing(layer.get(next))) {
         seen.add(key);
@@ -245,17 +270,25 @@ function borderComponent(layer: Layer, start: Vector): Vector[] | null {
  */
 export function findBox(layer: Layer, position: Vector): Box | null {
   const candidates: Box[] = [];
+  const valueAt = (p: Vector) => layer.get(p);
+  const lead = glyphLead(position, valueAt);
 
   // Ray-cast from interior seeds — robust for boxes with an interior, and the
   // only option when the grabbed cell is inside the box.
   const seeds: Vector[] = [];
-  if (!isBoxDrawing(layer.get(position))) {
-    seeds.push(position);
+  if (!isBoxDrawing(layer.get(lead))) {
+    seeds.push(lead);
   } else {
     // On a border cell: seed from any neighbour off the border (a corner's
     // interior is diagonal, an edge's is orthogonal).
-    for (const d of [...Direction.ALL, ...DIAGONALS]) {
-      const neighbour = position.add(d);
+    for (const d of Direction.ALL) {
+      const neighbour = adjacentCell(lead, d, valueAt);
+      if (!isBoxDrawing(layer.get(neighbour))) {
+        seeds.push(neighbour);
+      }
+    }
+    for (const d of DIAGONALS) {
+      const neighbour = lead.add(d);
       if (!isBoxDrawing(layer.get(neighbour))) {
         seeds.push(neighbour);
       }
@@ -263,7 +296,7 @@ export function findBox(layer: Layer, position: Vector): Box | null {
   }
   for (const seed of seeds) {
     const box = boxFromSeed(layer, seed);
-    if (box && box.contains(position)) {
+    if (box && box.contains(lead)) {
       candidates.push(box);
     }
   }
@@ -271,14 +304,14 @@ export function findBox(layer: Layer, position: Vector): Box | null {
   // Trace the connected border — robust for thin boxes with no interior. The
   // bounding box of an isolated rectangle is the rectangle itself; if lines are
   // attached the bbox over-grows and the perimeter check rejects it.
-  if (isBoxDrawing(layer.get(position))) {
-    const component = borderComponent(layer, position);
+  if (isBoxDrawing(layer.get(lead))) {
+    const component = borderComponent(layer, lead);
     const bounds = component && boundingBox(component);
     if (
       bounds &&
       bounds.right() - bounds.left() >= 1 &&
       bounds.bottom() - bounds.top() >= 1 &&
-      bounds.contains(position) &&
+      bounds.contains(lead) &&
       verifyPerimeter(layer, bounds)
     ) {
       candidates.push(bounds);
@@ -371,7 +404,8 @@ function straightCharFor(out: Direction) {
 /** Perimeter cells of a box paired with their outward direction(s). */
 function perimeter(box: Box): Array<[Vector, Direction]> {
   const out: Array<[Vector, Direction]> = [];
-  for (let x = box.left(); x <= box.right(); x++) {
+  const step = cellWidth(H);
+  for (let x = box.left(); x <= box.right(); x += step) {
     out.push([new Vector(x, box.top()), Direction.UP]);
     out.push([new Vector(x, box.bottom()), Direction.DOWN]);
   }
@@ -389,8 +423,9 @@ function perimeter(box: Box): Array<[Vector, Direction]> {
  */
 export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
   const attachments: BoxAttachment[] = [];
+  const valueAt = (p: Vector) => layer.get(p);
   for (const [anchor, out] of perimeter(box)) {
-    const first = anchor.add(out);
+    const first = adjacentCell(anchor, out, valueAt);
     const firstValue = layer.get(first);
 
     // Case A: a straight line leaving the box, pointing back at it.
@@ -398,7 +433,7 @@ export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
       firstValue === straightCharFor(out) &&
       connects(firstValue, out.opposite());
     // Case B: an arrow head pointing into the box, with a line behind it.
-    const behind = first.add(out);
+    const behind = adjacentCell(first, out, valueAt);
     const arrowIntoBox =
       firstValue === ARROWS.get(out.opposite()) &&
       layer.get(behind) === straightCharFor(out) &&
@@ -420,7 +455,7 @@ export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
       const value = layer.get(current);
       if (value === straightCharFor(dir)) {
         runCells.push(current);
-        current = current.add(dir);
+        current = adjacentCell(current, dir, valueAt);
         continue;
       }
       // Follow a corner round the bend.
@@ -431,7 +466,7 @@ export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
         }
         runCells.push(current);
         dir = next;
-        current = current.add(dir);
+        current = adjacentCell(current, next, valueAt);
         continue;
       }
       break; // terminal: arrow, junction, another box, or empty
@@ -457,17 +492,30 @@ function cornerFor(a: Direction, b: Direction) {
 }
 
 function drawStraight(layer: Layer, from: Vector, to: Vector, excludeEnd: boolean) {
-  const step = new Vector(Math.sign(to.x - from.x), Math.sign(to.y - from.y));
-  const char = step.x !== 0 ? H : V;
+  const horizontal = to.y === from.y;
+  const char = horizontal ? H : V;
+  // Step by the glyph width horizontally so full-width line glyphs tile
+  // instead of overwriting each other's continuation cell.
+  const stepX = horizontal ? Math.sign(to.x - from.x) * cellWidth(H) : 0;
+  const stepY = horizontal ? 0 : Math.sign(to.y - from.y);
   let p = from;
-  while (true) {
+  for (let guard = 0; guard < 1000; guard++) {
     if (!(excludeEnd && p.equals(to))) {
       layer.set(p, char);
     }
     if (p.equals(to)) {
       break;
     }
-    p = p.add(step);
+    if (horizontal) {
+      const next = new Vector(p.x + stepX, p.y);
+      // Stop rather than overshoot (a partial glyph would erase the far end).
+      if ((stepX > 0 && next.x > to.x) || (stepX < 0 && next.x < to.x)) {
+        break;
+      }
+      p = next;
+    } else {
+      p = p.add(new Vector(0, stepY));
+    }
   }
 }
 

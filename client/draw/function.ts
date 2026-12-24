@@ -1,3 +1,4 @@
+import { Box } from "#asciiflow/client/common";
 import { Vector } from "#asciiflow/client/vector";
 import { IModifierKeys } from "#asciiflow/client/store";
 
@@ -30,6 +31,18 @@ export interface IDrawFunction {
    * When exiting the tool.
    */
   cleanup(): void;
+
+  /**
+   * Take over a selection left behind by the previous tool, so switching modes
+   * keeps the same cursor position highlighted.
+   */
+  adoptSelection?(selection: Box): void;
+
+  /**
+   * The drawing was re-flowed (font switch changed the character widths):
+   * resync whatever the tool remembers about the caret / selection.
+   */
+  onReflow?(): void;
 }
 
 export abstract class AbstractDrawFunction implements IDrawFunction {

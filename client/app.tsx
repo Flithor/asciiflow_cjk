@@ -62,6 +62,13 @@ async function render() {
 // Expose a test bridge for e2e tests to query store and render state.
 (window as any).__asciiflow__ = {
   getCommittedText: () => layerToText(store.currentCanvas.committed),
+  getCombinedText: () => layerToText(store.currentCanvas.combined),
+  getSelection: () => {
+    const selection = store.currentCanvas.selection;
+    return selection
+      ? { left: selection.left(), right: selection.right(), top: selection.top(), bottom: selection.bottom() }
+      : null;
+  },
   getRenderedVersion: () => renderedVersion,
   getToolMode: () => store.toolMode(),
   getDarkMode: () => store.darkMode,
@@ -73,7 +80,9 @@ async function render() {
 };
 
 // tslint:disable-next-line: no-console
-initFont().then(() => render()).catch((e) => console.log(e));
+initFont(useAppStore.getState().fontFamily)
+  .then(() => render())
+  .catch((e) => console.log(e));
 
 const root = document.getElementById("root");
 root.addEventListener("keypress", (e) => controller.handleKeyPress(e));
@@ -156,8 +165,10 @@ document.addEventListener("paste", (e) => {
     position = store.selectTool.selectBox.topLeft();
   }
   if (store.toolMode() === ToolMode.TEXT && store.textTool.currentPosition) {
+    // Keep the pasted text in the text layer, exactly like typed text: it
+    // stays editable (backspace / delete) until Enter or a tool switch
+    // commits it. Committing here would put it out of reach of the caret.
     store.textTool.insert(clipboardText);
-    store.textTool.commit();
     return;
   }
   const pastedLayer = textToLayer(clipboardText, position);

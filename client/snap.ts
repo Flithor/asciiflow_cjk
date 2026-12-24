@@ -8,7 +8,7 @@ import {
   isBoxDrawing,
 } from "#asciiflow/client/characters";
 import { Direction } from "#asciiflow/client/direction";
-import { Layer, LayerView } from "#asciiflow/client/layer";
+import { adjacentCell, Layer, LayerView } from "#asciiflow/client/layer";
 import { Vector } from "#asciiflow/client/vector";
 
 export function snap(
@@ -20,13 +20,22 @@ export function snap(
 ) {
   const layer = new Layer();
   const modifiedScratch = new LayerView([scratch, layer]);
+  // Neighbour lookup has to step across wide glyphs (and their TRAIL cell).
+  const scratchAt = (position: Vector): string | null => {
+    if (scratch.has(position)) {
+      const value = scratch.get(position);
+      return value === "" || value === " " ? null : value;
+    }
+    const value = committed.get(position);
+    return value === "" || value === " " ? null : value;
+  };
   for (const position of scratch.keys()) {
     const value = scratch.get(position);
     if (!isBoxDrawing(value)) {
       continue;
     }
     for (const direction of Direction.ALL) {
-      const adjacentPosition = position.add(direction);
+      const adjacentPosition = adjacentCell(position, direction, scratchAt);
       // Don't snap to other scratch box drawing characters.
       if (scratch.has(adjacentPosition)) {
         continue;
@@ -73,7 +82,7 @@ export function snap(
       continue;
     }
     for (const direction of Direction.ALL) {
-      const adjacentPosition = position.add(direction);
+      const adjacentPosition = adjacentCell(position, direction, scratchAt);
       if (scratch.has(adjacentPosition)) {
         continue;
       }
@@ -123,10 +132,12 @@ export function snap(
       candidates.add(key);
     }
   };
+  const adjacentFromState = (position: Vector, direction: Direction) =>
+    adjacentCell(position, direction, stateAt);
   for (const position of scratch.keys()) {
     consider(position);
     for (const direction of Direction.ALL) {
-      consider(position.add(direction));
+      consider(adjacentFromState(position, direction));
     }
   }
 
@@ -140,7 +151,7 @@ export function snap(
         continue;
       }
       const dirs = Direction.ALL.filter((direction) => {
-        const neighbour = stateAt(position.add(direction));
+        const neighbour = stateAt(adjacentFromState(position, direction));
         return isBoxDrawing(neighbour) && connects(neighbour, direction.opposite());
       });
       const glyph = connectionGlyph(dirs);

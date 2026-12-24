@@ -3,7 +3,7 @@ import * as constants from "#asciiflow/client/constants";
 import { isSpecial } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
-import { Layer } from "#asciiflow/client/layer";
+import { Layer, adjacentCell } from "#asciiflow/client/layer";
 import { store } from "#asciiflow/client/store";
 import { Vector } from "#asciiflow/client/vector";
 
@@ -162,7 +162,11 @@ function traceLine(layer: Layer, position: Vector): ILineTrace {
   for (const direction of directions) {
     let currentPosition = position;
     while (true) {
-      const nextPosition = currentPosition.add(direction);
+      const nextPosition = adjacentCell(
+        currentPosition,
+        direction,
+        (p) => layer.get(p)
+      );
       if (
         !connects(layer.get(currentPosition), direction) ||
         !connects(layer.get(nextPosition), direction.opposite())
@@ -231,7 +235,9 @@ function traceAttachment(
   const sourceValue = layer.get(position);
   let tracePosition = position;
   while (true) {
-    const nextPosition = tracePosition.add(direction);
+    const nextPosition = adjacentCell(tracePosition, direction, (p) =>
+      layer.get(p)
+    );
     if (layer.get(nextPosition) !== traceValue) {
       break;
     }

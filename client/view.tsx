@@ -21,6 +21,7 @@ function getColors() {
     text: style.getPropertyValue("--color-canvas-text").trim() || "#2e3440",
     highlight: style.getPropertyValue("--color-canvas-highlight").trim() || "#e5e9f0",
     selection: style.getPropertyValue("--color-canvas-selection").trim() || "#81a1c1",
+    caret: style.getPropertyValue("--color-canvas-caret").trim() || "#eceff4",
   };
 }
 
@@ -50,13 +51,25 @@ export const View = ({ ...rest }: React.HTMLAttributes<HTMLCanvasElement>) => {
     h: document.documentElement.clientHeight,
   });
 
+  // Blink phase of the text caret marker. Restarted on every drawing change so
+  // the marker stays solid while typing and blinks once the caret is idle.
+  const [caretOn, setCaretOn] = useState(true);
+  useEffect(() => {
+    if (tool !== ToolMode.TEXT || route.shareSpec) {
+      return;
+    }
+    setCaretOn(true);
+    const timer = setInterval(() => setCaretOn((on) => !on), 530);
+    return () => clearInterval(timer);
+  }, [tool, route, canvasVersion]);
+
   const colors = getColors();
 
   useEffect(() => {
     const canvas = document.getElementById(
       "ascii-canvas"
     ) as HTMLCanvasElement;
-    render(canvas);
+    render(canvas, tool === ToolMode.TEXT && caretOn);
     const p = store.textTool.currentPosition;
     if (p) {
       const screen = cellToScreen(p);
@@ -113,7 +126,7 @@ export const View = ({ ...rest }: React.HTMLAttributes<HTMLCanvasElement>) => {
  * TODO: Room for efficiency here still. Drawing should be incremental,
  *       however performance is currently very acceptable on test devices.
  */
-function render(canvas: HTMLCanvasElement) {
+function render(canvas: HTMLCanvasElement, showCaret = false) {
   const committed = store.currentCanvas.committed;
   const scratch = store.currentCanvas.scratch;
   const selection = store.currentCanvas.selection;
@@ -179,47 +192,89 @@ function render(canvas: HTMLCanvasElement) {
   }
   context.font = FONT_SPEC;
 
-  function highlight(position: Vector, color: string) {
+  /**
+   * Fill one highlight cell. A full-width glyph owns two cells and is filled as
+   * one rectangle, so the 1px seam between cells does not cut through it;
+   * ordinary cells keep that seam (it is the cell grid of a multi-cell
+   * selection).
+   */
+  function highlightCell(position: Vector, color: string, span: number) {
     context.fillStyle = color;
     context.fillRect(
       position.x * constants.CHAR_PIXELS_H - offset.x + 0.5,
       (position.y - 1) * constants.CHAR_PIXELS_V - offset.y + 0.5,
-      constants.CHAR_PIXELS_H - 1,
+      constants.CHAR_PIXELS_H * span - 1,
       constants.CHAR_PIXELS_V - 1
     );
   }
 
-  function text(position: Vector, value: string) {
+  /** Value shown at a cell (the text layer covers the committed layer). */
+  function valueAt(position: Vector) {
+    return scratch.has(position) ? scratch.get(position) : committed.get(position);
+  }
+
+  /** Fill a set of cells, keeping a wide glyph's two cells in one piece. */
+  function highlightCells(positions: Vector[], color: string) {
+    const included = new Set(positions.map((position) => position.toString()));
+    for (const position of positions) {
+      const value = valueAt(position);
+      // The cell after a wide glyph is part of its lead's rectangle.
+      if (value === TRAIL && included.has(position.left().toString())) continue;
+      const spans =
+        cellWidth(value) === 2 && included.has(position.right().toString());
+      highlightCell(position, color, spans ? 2 : 1);
+    }
+  }
+
+  function text(position: Vector, value: string, span: number) {
     if (!value || value === TRAIL || value === " ") return;
     const x = position.x * constants.CHAR_PIXELS_H - offset.x;
     const y = (position.y - 1) * constants.CHAR_PIXELS_V - offset.y + CHAR_BASELINE;
     context.fillStyle = colors.text;
-    if (cellWidth(value) === 2) {
-      const width = constants.CHAR_PIXELS_H * 2;
-      const inset = Math.max(0, (width - context.measureText(value).width) / 2);
-      context.fillText(value, x + inset, y, width);
-    } else {
-      context.fillText(value, x, y);
-    }
+    // The layer decides how many cells the glyph owns (a wide glyph, including
+    // full-width box drawing, is followed by a TRAIL cell), so a font switch
+    // that reclassifies a glyph cannot make it cover the next cell: it is
+    // clamped to its span instead.
+    const boxWidth = constants.CHAR_PIXELS_H * span;
+    const advance = context.measureText(value).width;
+    const inset = span > 1 ? Math.max(0, (boxWidth - advance) / 2) : 0;
+    context.fillText(value, x + inset, y, boxWidth);
   }
 
   if (!!selection) {
-    // Fill the selection box.
+    // Fill the selection box cell by cell; a full-width glyph inside it is
+    // filled as one piece instead of being split by the cell seam.
     const topLeft = selection.topLeft();
     const bottomRight = selection.bottomRight();
-    for (let x = topLeft.x; x <= bottomRight.x; x++) {
-      for (let y = topLeft.y; y <= bottomRight.y; y++) {
-        highlight(new Vector(x, y), colors.selection);
+    const cells: Vector[] = [];
+    for (let y = topLeft.y; y <= bottomRight.y; y++) {
+      for (let x = topLeft.x; x <= bottomRight.x; x++) {
+        cells.push(new Vector(x, y));
       }
     }
+    highlightCells(cells, colors.selection);
   }
   for (const [position, value] of committed.entries()) {
+    const span = committed.get(position.right()) === TRAIL ? 2 : 1;
     if (scratch.has(position) ||
-        (cellWidth(value) === 2 && scratch.has(position.right()))) continue;
-    text(position, value);
+        (span === 2 && scratch.has(position.right()))) continue;
+    text(position, value, span);
   }
-  for (const position of scratch.keys()) highlight(position, colors.highlight);
-  for (const [position, value] of scratch.entries()) text(position, value);
+  // Highlight the text layer only for shape tools (what a drag is about to
+  // commit). Text being typed is drawn on its own — the caret marks the edit
+  // position and the glyphs read as ordinary text, without a background block.
+  if (store.currentTool !== store.textTool) {
+    highlightCells(
+      scratch.keys().filter((position) => {
+        const value = scratch.get(position);
+        return value !== " " && value !== "";
+      }),
+      colors.highlight
+    );
+  }
+  for (const [position, value] of scratch.entries()) {
+    text(position, value, scratch.get(position.right()) === TRAIL ? 2 : 1);
+  }
 
   // Show dimensions label while dragging with box, line, or arrow tools.
   const toolMode = store.selectedToolMode;
@@ -288,6 +343,25 @@ function render(canvas: HTMLCanvasElement) {
       (topLeft.y - 1) * constants.CHAR_PIXELS_V - offset.y
     );
     context.stroke();
+  }
+
+  // Text caret: a blinking bar under the caret cell, drawn in the caret colour.
+  // It is a visual marker only — nothing is written to the layer. No glow: a
+  // blurred shadow would wash out the whole cell, which is very visible when
+  // the caret sits on a character.
+  if (showCaret) {
+    const caret = store.textTool.currentPosition;
+    if (caret) {
+      // Cover the whole glyph: a full-width caret spans two cells.
+      const span =
+        selection && selection.left() === caret.x
+          ? selection.right() - selection.left() + 1
+          : 1;
+      const x = caret.x * constants.CHAR_PIXELS_H - offset.x;
+      const bottom = caret.y * constants.CHAR_PIXELS_V - offset.y;
+      context.fillStyle = colors.caret;
+      context.fillRect(x + 1, bottom - 5, span * constants.CHAR_PIXELS_H - 2, 3);
+    }
   }
   renderedVersion++;
 }
