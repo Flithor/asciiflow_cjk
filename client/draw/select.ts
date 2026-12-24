@@ -6,7 +6,12 @@ import {
   connectable,
   connects,
   disconnect,
+  isArrow,
   isBoxDrawing,
+  isCornerGlyph,
+  isHorizontalLine,
+  isStraightLine,
+  isVerticalLine,
   styleOf,
 } from "#asciiflow/client/characters";
 import { Box } from "#asciiflow/client/common";
@@ -25,9 +30,18 @@ import {
   traceLineFromTip,
 } from "#asciiflow/client/draw/entity";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
-import { DrawMove } from "#asciiflow/client/draw/move";
+import {
+  DrawMove,
+  moveLineScratch,
+  traceLineCells,
+} from "#asciiflow/client/draw/move";
 import { line } from "#asciiflow/client/draw/utils";
-import { Layer, LayerView } from "#asciiflow/client/layer";
+import {
+  Layer,
+  LayerView,
+  adjacentCell,
+  glyphLead,
+} from "#asciiflow/client/layer";
 import { snap } from "#asciiflow/client/snap";
 import { IModifierKeys, store } from "#asciiflow/client/store";
 import { Vector } from "#asciiflow/client/vector";
@@ -76,28 +90,112 @@ export class DrawSelect extends AbstractDrawFunction {
   private activeBox: Box;
   private attachments: BoxAttachment[] = [];
 
+  // A press on a corner / junction / crossing. Not yet known whether the user
+  // will click (select the whole box) or drag (adjust the adjacent border), so
+  // the decision is deferred until the pointer moves or is released.
+  private cornerPress: {
+    start: Vector;
+    lead: Vector;
+    box: Box | null;
+    /** A box corner resizes in both axes; a junction/crossing in drag axis. */
+    twoD: boolean;
+    /** Adjacent straight borders (for a corner resize). */
+    vert: Vector | null;
+    horiz: Vector | null;
+    vertCells: Vector[] | null;
+    horizCells: Vector[] | null;
+    moved: boolean;
+  } | null = null;
+
+  // A press while Shift is held. Shift enters "selection only" mode: the press
+  // must not drag a border or reshape a line. A click still adds the entity to
+  // the selection, while a drag becomes a rubber-band instead.
+  private shiftPress: {
+    start: Vector;
+    cells: Vector[] | null;
+  } | null = null;
+
   start(position: Vector, modifierKeys: IModifierKeys) {
     const committed = store.currentCanvas.committed;
-    const value = committed.get(position);
+    const valueAt = (p: Vector) => committed.get(p);
+    const lead = glyphLead(position, valueAt);
+    const value = committed.get(lead);
+    this.cornerPress = null;
+    this.shiftPress = null;
+
+    // Shift: pure selection mode. Defer the click-vs-drag decision to end()/
+    // move() so Shift-dragging over a border never drags it.
+    if (modifierKeys.shift) {
+      this.shiftPress = {
+        start: position,
+        cells: this.entityAt(committed, lead),
+      };
+      return;
+    }
+
+    // Corner / junction / crossing (e.g. a box corner or a `┼` crossing):
+    // a single click selects the whole box, while dragging from it adjusts the
+    // adjacent border. This wins over moving an existing selection so a corner
+    // drag always resizes instead of translating the box.
+    if (isBoxDrawing(value) && !isArrow(value) && !isStraightLine(value)) {
+      const twoD = isCornerGlyph(value);
+      const vert = isVerticalLine(value)
+        ? lead
+        : this.findLinkedBorder(
+            committed,
+            lead,
+            value,
+            Direction.UP,
+            Direction.DOWN,
+            isVerticalLine
+          );
+      const horiz = isHorizontalLine(value)
+        ? lead
+        : this.findLinkedBorder(
+            committed,
+            lead,
+            value,
+            Direction.LEFT,
+            Direction.RIGHT,
+            isHorizontalLine
+          );
+      this.cornerPress = {
+        start: position,
+        lead,
+        box: findBox(committed, lead),
+        twoD,
+        vert,
+        horiz,
+        vertCells: twoD && vert ? traceLineCells(committed, vert) : null,
+        horizCells: twoD && horiz ? traceLineCells(committed, horiz) : null,
+        moved: false,
+      };
+      this.moveTool = null;
+      return;
+    }
+
+    // A straight border of a closed box stays resizable even when that box is
+    // selected — otherwise dragging its edge would translate the selection by
+    // plain cell steps instead of moving the border (breaking full-width glyph
+    // alignment and attachments). Free lines inside a selection still move.
+    if (
+      isBoxDrawing(value) &&
+      !isArrow(value) &&
+      isStraightLine(value) &&
+      findBox(committed, lead)
+    ) {
+      this.clearSelectionState();
+      this.moveTool = new DrawMove();
+      this.moveTool.start(lead);
+      return;
+    }
 
     // Drag the existing selection if grabbing inside it.
     if (
-      !modifierKeys.shift &&
       this.selectedCells.length > 0 &&
       this.inSelection(position)
     ) {
       this.beginDrag(position);
-      return;
-    }
-
-    // Shift: add an entity to the selection, or start a rubber-band.
-    if (modifierKeys.shift) {
-      const cells = this.entityAt(committed, position);
-      if (cells) {
-        this.addToSelection(cells);
-      } else {
-        this.startSelect(position);
-      }
       return;
     }
 
@@ -120,18 +218,17 @@ export class DrawSelect extends AbstractDrawFunction {
     }
 
     // Word (text) → move it.
-    const word = detectWord(committed, position);
+    const word = detectWord(committed, lead);
     if (word) {
       this.setSelection(word);
       this.beginDrag(position);
       return;
     }
 
-    // Box-drawing char (a box border or a free line/connector) → resize /
-    // move that line, exactly as before. Box edges stay resizable.
+    // A straight box edge or free line → resize / move that line.
     if (isBoxDrawing(value)) {
       this.moveTool = new DrawMove();
-      this.moveTool.start(position);
+      this.moveTool.start(lead);
       return;
     }
 
@@ -156,6 +253,36 @@ export class DrawSelect extends AbstractDrawFunction {
   move(position: Vector, modifierKeys: IModifierKeys = {}) {
     if (this.lineReshape != null) {
       this.reshapeTip(position, modifierKeys);
+    } else if (this.shiftPress != null) {
+      // Shift + drag → rubber-band selection from the press point.
+      if (position.equals(this.shiftPress.start)) {
+        return;
+      }
+      const anchor = this.shiftPress.start;
+      this.shiftPress = null;
+      this.startSelect(anchor);
+      this.moveSelect(position);
+    } else if (this.cornerPress != null) {
+      // A box corner resizes freely in both axes; other junctions/crossings
+      // move the border along the drag axis. A click (never moved) is resolved
+      // in end().
+      if (this.cornerPress.twoD) {
+        if (position.equals(this.cornerPress.start)) {
+          return;
+        }
+        this.cornerPress.moved = true;
+        store.currentCanvas.setScratchLayer(this.cornerDragScratch(position));
+      } else {
+        if (this.moveTool == null) {
+          if (position.equals(this.cornerPress.start)) {
+            return;
+          }
+          this.startBorderDrag(position);
+        }
+        if (this.moveTool != null) {
+          this.moveTool.move(position);
+        }
+      }
     } else if (this.dragStart != null) {
       this.moveDrag(position);
     } else if (this.moveTool != null) {
@@ -173,6 +300,27 @@ export class DrawSelect extends AbstractDrawFunction {
         store.currentCanvas.clearScratch();
       }
       this.lineReshape = null;
+    } else if (this.shiftPress != null) {
+      // Shift-click (no drag): add the entity under the cursor to the selection.
+      if (this.shiftPress.cells) {
+        this.addToSelection(this.shiftPress.cells);
+      }
+      this.shiftPress = null;
+    } else if (this.cornerPress != null) {
+      if (this.cornerPress.twoD) {
+        if (this.cornerPress.moved) {
+          store.currentCanvas.commitScratch();
+        } else if (this.cornerPress.box) {
+          this.selectClosedBox(this.cornerPress.box);
+        }
+      } else if (this.moveTool != null) {
+        this.moveTool.end();
+        this.moveTool = null;
+      } else if (this.cornerPress.box) {
+        // A click (no drag) on a corner selects the whole box.
+        this.selectClosedBox(this.cornerPress.box);
+      }
+      this.cornerPress = null;
     } else if (this.dragStart != null) {
       const delta = this.dragEnd.subtract(this.dragStart);
       const box = this.activeBox;
@@ -211,6 +359,146 @@ export class DrawSelect extends AbstractDrawFunction {
     this.dragEnd = null;
     this.selecting = false;
   }
+
+  /** Drop the selection (both the tool's record and the canvas highlight). */
+  private clearSelectionState() {
+    this.selectedCells = [];
+    this.selectBox = undefined;
+    this.activeBox = null;
+    this.attachments = [];
+    store.currentCanvas.clearSelection();
+  }
+
+  // -- corner click / border drag -------------------------------------------
+
+  /**
+   * Resize from a box corner: move the vertical border by the drag's x and the
+   * horizontal border by the drag's y, so the corner follows the cursor in both
+   * axes. Returns the combined scratch layer (a diff against committed).
+   */
+  private cornerDragScratch(target: Vector): Layer {
+    const committed = store.currentCanvas.committed;
+    store.currentCanvas.clearSelection();
+    let working = committed;
+    if (this.cornerPress.vert) {
+      const first = moveLineScratch(working, this.cornerPress.vert, target);
+      if (first && first.size() > 0) working = working.apply(first)[0];
+    }
+    if (this.cornerPress.horiz) {
+      const cell = this.locateBorder(
+        working,
+        this.cornerPress.horizCells,
+        isHorizontalLine
+      );
+      if (cell) {
+        const second = moveLineScratch(working, cell, target);
+        if (second && second.size() > 0) working = working.apply(second)[0];
+      }
+    }
+    return diffLayer(committed, working);
+  }
+
+  /** Find a surviving cell of a traced border on the updated layer. */
+  private locateBorder(
+    layer: Layer,
+    cells: Vector[] | null,
+    predicate: (value: string) => boolean
+  ): Vector | null {
+    if (!cells) {
+      return null;
+    }
+    const valueAt = (p: Vector) => layer.get(p);
+    for (const cell of cells) {
+      const lead = glyphLead(cell, valueAt);
+      if (predicate(layer.get(lead) ?? "")) {
+        return lead;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Turn a corner press into a border drag: pick the straight border that runs
+   * in the drag direction (drag horizontally adjusts a vertical border, drag
+   * vertically adjusts a horizontal border) and hand off to DrawMove.
+   */
+  private startBorderDrag(target: Vector) {
+    const committed = store.currentCanvas.committed;
+    const { start, lead } = this.cornerPress;
+    const value = committed.get(lead);
+    const valueAt = (p: Vector) => committed.get(p);
+    const dx = target.x - start.x;
+    const dy = target.y - start.y;
+    let borderStart: Vector | null = null;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      // Horizontal drag → move a vertical border.
+      if (isVerticalLine(value)) {
+        borderStart = lead;
+      } else {
+        borderStart = this.findLinkedBorder(
+          committed,
+          lead,
+          value,
+          Direction.UP,
+          Direction.DOWN,
+          isVerticalLine
+        );
+      }
+    } else {
+      // Vertical drag → move a horizontal border.
+      if (isHorizontalLine(value)) {
+        borderStart = lead;
+      } else {
+        borderStart = this.findLinkedBorder(
+          committed,
+          lead,
+          value,
+          Direction.LEFT,
+          Direction.RIGHT,
+          isHorizontalLine
+        );
+      }
+    }
+    if (borderStart) {
+      // A border resize invalidates any box highlight that was following the
+      // old outline.
+      this.clearSelectionState();
+      this.moveTool = new DrawMove();
+      this.moveTool.start(borderStart);
+      this.moveTool.move(target);
+    }
+  }
+
+  private findLinkedBorder(
+    committed: Layer,
+    lead: Vector,
+    value: string,
+    dirA: Direction,
+    dirB: Direction,
+    predicate: (value: string) => boolean
+  ): Vector | null {
+    const valueAt = (p: Vector) => committed.get(p);
+    for (const dir of [dirA, dirB]) {
+      if (!connects(value, dir)) continue;
+      const neighbour = adjacentCell(lead, dir, valueAt);
+      if (predicate(committed.get(neighbour))) {
+        return neighbour;
+      }
+    }
+    return null;
+  }
+
+  /** Select every cell of a closed box (click on a corner or border). */
+  private selectClosedBox(box: Box) {
+    const committed = store.currentCanvas.committed;
+    const covered = this.coverWideGlyphs(box, committed);
+    this.selectedCells = cellsInBox(committed, covered);
+    this.selectBox = covered;
+    this.activeBox = covered;
+    this.attachments = [];
+    store.currentCanvas.setSelection(covered);
+  }
+
 
   // -- selection helpers ----------------------------------------------------
 
@@ -367,36 +655,48 @@ export class DrawSelect extends AbstractDrawFunction {
       layer.set(cell, "");
     }
 
-    if (!anchor.equals(target)) {
-      // Leave the pivot along the line's existing axis, then bend toward the
-      // cursor — Alt/Ctrl/Shift flips it. This matches what you expect when
-      // "turning" a line, rather than the generic line-tool heuristic.
+    // Leave the pivot along the line's existing axis, then bend toward the
+    // cursor — Alt/Ctrl/Shift flips it. This matches what you expect when
+    // "turning" a line, rather than the generic line-tool heuristic.
+    const chars = getBoxStyle(
+      styleOf(committed.get(cells[0])) ?? "unicode"
+    ).chars;
+    // Full-width fonts draw the horizontal glyph across two cells: snap the
+    // cursor column onto the same grid as the anchor so consecutive `─` tile
+    // instead of landing on a continuation cell.
+    const step = cellWidth(chars.lineHorizontal);
+    const snapped = new Vector(
+      anchor.x + Math.trunc((target.x - anchor.x) / step) * step,
+      target.y
+    );
+    if (!anchor.equals(snapped)) {
       const flip = Boolean(modifierKeys.ctrl || modifierKeys.shift);
       const horizontalFirst = horizontalSegment !== flip;
-      const chars = getBoxStyle(
-        styleOf(committed.get(cells[0])) ?? "unicode"
-      ).chars;
 
-      layer.setFrom(line(anchor, target, horizontalFirst, chars));
+      layer.setFrom(line(anchor, snapped, horizontalFirst, chars));
       if (isArrow) {
-        layer.set(target, arrowFor(anchor, target, horizontalFirst));
+        layer.set(snapped, arrowFor(anchor, snapped, horizontalFirst));
       }
 
       // Connect the endpoints to their neighbours, then trim stray connections.
       const combined = new LayerView([base, layer]);
-      const ends = isArrow ? [anchor] : [anchor, target];
+      const combinedAt = (p: Vector) => combined.get(p);
+      const ends = isArrow ? [anchor] : [anchor, snapped];
       for (const pos of ends) {
-        const incoming = Direction.ALL.filter(
-          (d) =>
-            connects(combined.get(pos.add(d)), d.opposite()) &&
+        const incoming = Direction.ALL.filter((d) => {
+          const neighbour = adjacentCell(pos, d, combinedAt);
+          return (
+            connects(combined.get(neighbour), d.opposite()) &&
             connectable(layer.get(pos), d)
-        );
+          );
+        });
         let value = layer.get(pos);
         for (const d of incoming) {
+          const neighbour = adjacentCell(pos, d, combinedAt);
           value = connect(
             value,
             d,
-            armWeight(combined.get(pos.add(d)), d.opposite()) ?? undefined
+            armWeight(combined.get(neighbour), d.opposite()) ?? undefined
           );
         }
         layer.set(
@@ -421,16 +721,17 @@ export class DrawSelect extends AbstractDrawFunction {
     if (this.selectedCells.length > 0 && this.inSelection(position)) {
       return "move";
     }
-    const value = committed.get(position);
+    const lead = glyphLead(position, (p) => committed.get(p));
+    const value = committed.get(lead);
     if (detectLineTip(committed, position)) {
       return "crosshair";
     }
-    if (detectWord(committed, position)) {
+    if (detectWord(committed, lead)) {
       return "move";
     }
     // Box border / line → resize cursor; empty interior of a box → move.
     if (isBoxDrawing(value)) {
-      return new DrawMove().getCursor(position);
+      return new DrawMove().getCursor(lead);
     }
     if (findBox(committed, position)) {
       return "move";
@@ -490,6 +791,8 @@ export class DrawSelect extends AbstractDrawFunction {
     this.attachments = [];
     this.lineReshape = null;
     this.moveTool = null;
+    this.cornerPress = null;
+    this.shiftPress = null;
     this.dragStart = null;
     this.dragEnd = null;
     this.selecting = false;
@@ -509,6 +812,22 @@ function arrowFor(start: Vector, end: Vector, horizontalFirst: boolean) {
     return end.y < start.y ? UNICODE.arrowUp : UNICODE.arrowDown;
   }
   return end.x > start.x ? UNICODE.arrowRight : UNICODE.arrowLeft;
+}
+
+/** Scratch layer holding the difference between `base` and `next`. */
+function diffLayer(base: Layer, next: Layer): Layer {
+  const diff = new Layer();
+  const keys = new Set<string>([...base.map.keys(), ...next.map.keys()]);
+  for (const key of keys) {
+    const position = Vector.fromString(key);
+    const before = base.get(position);
+    const after = next.get(position);
+    if (before === after) continue;
+    // Continuation cells follow their lead glyph; skip them here.
+    if (before === TRAIL || after === TRAIL) continue;
+    diff.set(position, after ?? "");
+  }
+  return diff;
 }
 
 function dedupe(cells: Vector[]): Vector[] {

@@ -22,6 +22,8 @@ function reset() {
   (tool as any).dragStart = null;
   (tool as any).lineTip = null;
   (tool as any).moveTool = null;
+  (tool as any).cornerPress = null;
+  (tool as any).shiftPress = null;
   (tool as any).selecting = false;
   (tool as any).activeBox = null;
   (tool as any).attachments = [];
@@ -242,7 +244,8 @@ describe("DrawSelect", () => {
     );
     tool.start(new Vector(1, 1), {}); // first box interior, begins a drag
     tool.end(); // ...released without moving — first box selected
-    tool.start(new Vector(5, 1), { shift: true }); // add second box's interior
+    tool.start(new Vector(5, 1), { shift: true }); // click: add second box's interior
+    tool.end();
     tool.start(new Vector(1, 1), {}); // grab inside selection
     tool.move(new Vector(1, 6)); // move everything down 5
     tool.end();
@@ -251,5 +254,102 @@ describe("DrawSelect", () => {
     assert.equal(committed.get(new Vector(0, 5)), "┌");
     assert.equal(committed.get(new Vector(4, 5)), "┌");
     assert.isNull(committed.get(new Vector(0, 0)));
+  });
+
+  it("clicking a box corner selects the whole box", () => {
+    setCommitted("┌───┐", "│ x │", "└───┘");
+    tool.start(new Vector(0, 0), {}); // top-left corner
+    tool.end();
+    assert.isOk(store.currentCanvas.selection);
+    assert.equal(store.currentCanvas.selection.left(), 0);
+    assert.equal(store.currentCanvas.selection.right(), 4);
+    assert.equal(store.currentCanvas.selection.top(), 0);
+    assert.equal(store.currentCanvas.selection.bottom(), 2);
+  });
+
+  it("dragging a box corner adjusts the adjacent border", () => {
+    setCommitted("┌───┐", "│   │", "└───┘");
+    tool.start(new Vector(0, 0), {}); // top-left corner
+    tool.move(new Vector(0, 1), {}); // drag down → top border moves down
+    tool.end();
+    const c = store.currentCanvas.committed;
+    assert.isNull(c.get(new Vector(0, 0)));
+    assert.equal(c.get(new Vector(0, 1)), "┌");
+    assert.equal(c.get(new Vector(4, 1)), "┐");
+    assert.equal(c.get(new Vector(0, 2)), "└");
+  });
+
+  it("a selected box keeps resizing when a corner is dragged", () => {
+    setCommitted("┌───┐", "│   │", "└───┘");
+    tool.start(new Vector(0, 0), {}); // click corner → select the box
+    tool.end();
+    tool.start(new Vector(0, 0), {}); // grab the corner again
+    tool.move(new Vector(0, 1), {}); // drag down
+    tool.end();
+    const c = store.currentCanvas.committed;
+    // Resized (top edge down) instead of translating the whole box.
+    assert.isNull(c.get(new Vector(0, 0)));
+    assert.equal(c.get(new Vector(0, 1)), "┌");
+    assert.equal(c.get(new Vector(0, 2)), "└");
+  });
+
+  it("dragging a box corner moves it in both axes", () => {
+    setCommitted("┌───┐", "│   │", "│   │", "│   │", "└───┘");
+    tool.start(new Vector(0, 0), {}); // top-left corner
+    tool.move(new Vector(1, 1), {}); // drag right and down at once
+    tool.end();
+    const c = store.currentCanvas.committed;
+    assert.isNull(c.get(new Vector(0, 0)));
+    assert.equal(c.get(new Vector(1, 1)), "┌"); // left + top both moved
+    assert.equal(c.get(new Vector(4, 1)), "┐");
+    assert.equal(c.get(new Vector(1, 4)), "└");
+    assert.equal(c.get(new Vector(4, 4)), "┘");
+    assert.equal(c.get(new Vector(2, 1)), "─");
+  });
+
+  it("dragging a junction adjusts the border through it", () => {
+    setCommitted("┌─┬─┐", "│ │ │", "│ │ │", "└─┴─┘");
+    tool.start(new Vector(2, 0), {}); // top T junction
+    tool.move(new Vector(2, 1), {}); // drag down → move the top border down
+    tool.end();
+    const c = store.currentCanvas.committed;
+    assert.isNull(c.get(new Vector(2, 0)));
+    assert.equal(c.get(new Vector(2, 1)), "┬");
+    assert.equal(c.get(new Vector(0, 1)), "┌");
+  });
+
+  it("dragging a selected box's border resizes instead of moving it", () => {
+    setCommitted("┌───┐", "│   │", "│   │", "└───┘");
+    tool.start(new Vector(1, 1), {}); // click interior → select the box
+    tool.end();
+    tool.start(new Vector(2, 0), {}); // grab the top border
+    tool.move(new Vector(2, 1), {}); // drag down
+    tool.end();
+    const c = store.currentCanvas.committed;
+    assert.isNull(c.get(new Vector(0, 0)));
+    assert.equal(c.get(new Vector(0, 1)), "┌");
+    assert.equal(c.get(new Vector(0, 3)), "└");
+  });
+
+  it("shift-drag on a border rubber-band selects instead of resizing", () => {
+    setCommitted("┌───┐", "│   │", "└───┘");
+    tool.start(new Vector(2, 0), { shift: true }); // press on the top border
+    tool.move(new Vector(0, 0), { shift: true }); // drag → marquee, not resize
+    tool.end();
+    assert.equal(text(), "┌───┐\n│   │\n└───┘"); // drawing untouched
+    const sel = store.currentCanvas.selection;
+    assert.isOk(sel);
+    assert.equal(sel.left(), 0);
+    assert.equal(sel.right(), 2);
+    assert.equal(sel.top(), 0);
+  });
+
+  it("shift-drag on a corner does not resize the box", () => {
+    setCommitted("┌───┐", "│   │", "└───┘");
+    tool.start(new Vector(0, 0), { shift: true }); // top-left corner, shift held
+    tool.move(new Vector(2, 2), { shift: true });
+    tool.end();
+    assert.equal(text(), "┌───┐\n│   │\n└───┘");
+    assert.isOk(store.currentCanvas.selection);
   });
 });
