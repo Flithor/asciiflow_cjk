@@ -114,7 +114,11 @@ export class Controller {
       if (event.keyCode === 90) {
         if (event.shiftKey) {
           store.redo();
-        } else if (store.currentTool !== store.textTool && store.currentCanvas.scratch.size()) {
+        } else if (
+          store.currentTool !== store.textTool &&
+          store.currentTool !== store.templateTool &&
+          store.currentCanvas.scratch.size()
+        ) {
           store.currentTool.cleanup();
           store.currentCanvas.clearScratch();
           store.currentCanvas.clearSelection();
@@ -162,6 +166,9 @@ export class Controller {
     if (event.keyCode === 35) {
       specialKeyCode = constants.KEY_END;
       event.preventDefault();
+    }
+    if (event.keyCode === 27) {
+      specialKeyCode = constants.KEY_ESCAPE;
     }
     if (specialKeyCode != null) {
       if (ime) event.preventDefault();
@@ -265,7 +272,11 @@ export class InputController {
         this.controller.startDrag(pos);
       } else {
         this.controller.startDraw(pos, e);
-        if (store.currentTool === store.textTool || store.currentTool === store.freeformTool) {
+        if (
+          store.currentTool === store.textTool ||
+          store.currentTool === store.templateTool ||
+          store.currentTool === store.freeformTool
+        ) {
           e.preventDefault();
           document.getElementById("text-ime").focus({ preventScroll: true });
         }

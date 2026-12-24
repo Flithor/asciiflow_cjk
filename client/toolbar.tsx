@@ -3,6 +3,8 @@ import { ExportPanel } from "#asciiflow/client/export";
 import { BOX_STYLES, getBoxStyle } from "#asciiflow/client/box_style";
 import { listMonospaceFonts } from "#asciiflow/client/font";
 import { LOREM_LANGUAGES } from "#asciiflow/client/lorem";
+import { TEMPLATES, TEMPLATE_GROUPS, getTemplate } from "#asciiflow/client/templates";
+import { TextTemplate } from "#asciiflow/client/templates";
 import { DrawingId, store, ToolMode, useAppStore } from "#asciiflow/client/store";
 import { FontSelect, useMonospaceFonts } from "#asciiflow/client/ui/font_select";
 import { DrawingStringifier } from "#asciiflow/client/store/drawing_stringifier";
@@ -456,24 +458,43 @@ function DrawPanel() {
 }
 
 // ---------------------------------------------------------------------------
-// Text panel — mode switch (input caret / lorem ipsum drag-fill) + language
+// Text panel — mode switch (input caret / lorem ipsum drag-fill / template stamp)
 // ---------------------------------------------------------------------------
 
 function TextPanel() {
   const textMode = useAppStore((s) => s.textMode);
   const loremLanguage = useAppStore((s) => s.loremLanguage);
-  const [langOpen, setLangOpen] = useState(false);
-  const selectRef = useRef<HTMLDivElement>(null);
+  const templateId = useAppStore((s) => s.templateId);
+  const currentTemplate = getTemplate(templateId) ?? TEMPLATES[0];
+  const [openSelect, setOpenSelect] = useState<"lorem" | "template" | null>(
+    null
+  );
+  // Floating preview shown while hovering a multi-row template option.
+  const [hoverPreview, setHoverPreview] = useState<{
+    template: TextTemplate;
+    left: number;
+    top: number;
+  } | null>(null);
+  const selectsRef = useRef<HTMLDivElement>(null);
+  // The template list is remounted on every open, so its scroll position has to
+  // be remembered and put back by hand.
+  const templatePanelRef = useRef<HTMLDivElement>(null);
+  const templateScrollTop = useRef(0);
 
   useEffect(() => {
-    if (!langOpen) return;
+    if (openSelect !== "template" || !templatePanelRef.current) return;
+    templatePanelRef.current.scrollTop = templateScrollTop.current;
+  }, [openSelect]);
+
+  useEffect(() => {
+    if (!openSelect) return;
     const onMouseDown = (e: MouseEvent) => {
-      if (selectRef.current && !selectRef.current.contains(e.target as Node)) {
-        setLangOpen(false);
+      if (selectsRef.current && !selectsRef.current.contains(e.target as Node)) {
+        setOpenSelect(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLangOpen(false);
+      if (e.key === "Escape") setOpenSelect(null);
     };
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("keydown", onKeyDown);
@@ -481,7 +502,45 @@ function TextPanel() {
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [langOpen]);
+  }, [openSelect]);
+
+  const templateActions = [
+    ...(currentTemplate.resize ? ["drag an edge to resize"] : []),
+    ...(currentTemplate.bar
+      ? ["drag inside to set the bar"]
+      : currentTemplate.slider
+      ? ["drag inside to move the knob"]
+      : currentTemplate.states
+      ? ["click inside to switch"]
+      : currentTemplate.stepper
+      ? [
+          `click ${
+            currentTemplate.stepper.up === "\u25b2"
+              ? "\u25b2\u25bc"
+              : `${currentTemplate.stepper.down} / ${currentTemplate.stepper.up}`
+          } to step, type digits to edit`,
+        ]
+      : []),
+    ...(currentTemplate.list
+      ? ["drag the last bullet to add or remove items"]
+      : []),
+    ...(currentTemplate.scrollbar
+      ? [
+          "drag the thumb ends to move or resize it",
+          "click the track to switch " +
+            currentTemplate.scrollbar.styles
+              .map((style) => style.label)
+              .join(" / "),
+          ...(currentTemplate.scrollbar.orientation === "vertical"
+            ? ["drag a cap to change the height"]
+            : []),
+        ]
+      : []),
+    ...(currentTemplate.fields ? ["click a field to edit it"] : []),
+    "click elsewhere to move",
+    "enter commits",
+    "esc discards",
+  ];
 
   return (
     <div className={styles.textPanel} data-testid="text-panel">
@@ -496,49 +555,152 @@ function TextPanel() {
         >
           input
         </button>
-        <div className={styles.customSelect} ref={selectRef}>
-          <button
-            className={[
-              styles.textModeBtn,
-              styles.textLoremTrigger,
-              textMode === "lorem" ? styles.textModeBtnActive : "",
-            ].filter(Boolean).join(" ")}
-            onClick={() => setLangOpen((open) => !open)}
-            data-testid="text-mode-lorem"
-          >
-            Lorem ipsum({loremLanguage}){" "}
-            <span className={styles.customSelectChevron}>
-              {langOpen ? "\u25b2" : "\u25bc"}
-            </span>
-          </button>
-          {langOpen && (
-            <div className={styles.customSelectPanel}>
-              {LOREM_LANGUAGES.map((language) => (
-                <button
-                  key={language.code}
-                  className={[
-                    styles.customSelectOption,
-                    language.code === loremLanguage
-                      ? styles.customSelectOptionActive
-                      : "",
-                  ].filter(Boolean).join(" ")}
-                  onClick={() => {
-                    store.setLoremLanguage(language.code);
-                    store.setTextMode("lorem");
-                    setLangOpen(false);
-                  }}
-                >
-                  {language.code === loremLanguage ? "> " : "  "}
-                  {language.code} {language.label}
-                </button>
-              ))}
-            </div>
-          )}
+        <div className={styles.textPanelSelects} ref={selectsRef}>
+          <div className={styles.customSelect}>
+            <button
+              className={[
+                styles.textModeBtn,
+                styles.textLoremTrigger,
+                textMode === "lorem" ? styles.textModeBtnActive : "",
+              ].filter(Boolean).join(" ")}
+              onClick={() =>
+                setOpenSelect(openSelect === "lorem" ? null : "lorem")
+              }
+              data-testid="text-mode-lorem"
+            >
+              lorem ipsum({loremLanguage}){" "}
+              <span className={styles.customSelectChevron}>
+                {openSelect === "lorem" ? "\u25b2" : "\u25bc"}
+              </span>
+            </button>
+            {openSelect === "lorem" && (
+              <div className={styles.customSelectPanel}>
+                {LOREM_LANGUAGES.map((language) => (
+                  <button
+                    key={language.code}
+                    className={[
+                      styles.customSelectOption,
+                      language.code === loremLanguage
+                        ? styles.customSelectOptionActive
+                        : "",
+                    ].filter(Boolean).join(" ")}
+                    onClick={() => {
+                      store.setLoremLanguage(language.code);
+                      store.setTextMode("lorem");
+                      setOpenSelect(null);
+                    }}
+                  >
+                    {language.code === loremLanguage ? "> " : "  "}
+                    {language.code} {language.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className={styles.customSelect}>
+            <button
+              className={[
+                styles.textModeBtn,
+                styles.textLoremTrigger,
+                textMode === "template" ? styles.textModeBtnActive : "",
+              ].filter(Boolean).join(" ")}
+              onClick={() =>
+                setOpenSelect(openSelect === "template" ? null : "template")
+              }
+              data-testid="text-mode-template"
+            >
+              template({currentTemplate.label}){" "}
+              <span className={styles.customSelectChevron}>
+                {openSelect === "template" ? "\u25b2" : "\u25bc"}
+              </span>
+            </button>
+            {openSelect === "template" && (
+              <div
+                ref={templatePanelRef}
+                onScroll={(e) => {
+                  templateScrollTop.current = e.currentTarget.scrollTop;
+                }}
+                className={[
+                  styles.customSelectPanel,
+                  styles.templatePanel,
+                ].join(" ")}
+                data-testid="template-menu"
+              >
+                {TEMPLATE_GROUPS.map((group) => (
+                  <React.Fragment key={group.id}>
+                    <div className={styles.templateGroupLabel}>
+                      {group.label}
+                    </div>
+                    {TEMPLATES.filter(
+                      (template) => template.group === group.id
+                    ).map((template) => (
+                      <button
+                        key={template.id}
+                        className={[
+                          styles.customSelectOption,
+                          template.id === currentTemplate.id
+                            ? styles.customSelectOptionActive
+                            : "",
+                        ].filter(Boolean).join(" ")}
+                        onClick={() => {
+                          store.setTemplateId(template.id);
+                          store.setTextMode("template");
+                          setOpenSelect(null);
+                          setHoverPreview(null);
+                        }}
+                        onMouseEnter={(e) => {
+                          if (!template.text.includes("\n")) {
+                            setHoverPreview(null);
+                            return;
+                          }
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setHoverPreview({
+                            template,
+                            left: rect.right + 8,
+                            top: rect.top,
+                          });
+                        }}
+                        onMouseLeave={() => setHoverPreview(null)}
+                        data-testid={`template-${template.id}`}
+                      >
+                        {template.id === currentTemplate.id ? "> " : "  "}
+                        {template.label}
+                        <span className={styles.templatePreview}>
+                          {template.preview}
+                        </span>
+                      </button>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+            {openSelect === "template" && hoverPreview && (
+              <pre
+                className={styles.templateHover}
+                data-testid="template-hover"
+                style={{
+                  left: Math.min(hoverPreview.left, window.innerWidth - 320),
+                  top: Math.max(
+                    8,
+                    Math.min(
+                      hoverPreview.top,
+                      window.innerHeight - 28 -
+                        hoverPreview.template.text.split("\n").length * 18
+                    )
+                  ),
+                }}
+              >
+                {hoverPreview.template.text}
+              </pre>
+            )}
+          </div>
         </div>
       </div>
       <span className={styles.textPanelHint}>
         {textMode === "lorem"
           ? "drag a region to fill with lorem ipsum"
+          : textMode === "template"
+          ? `click to place "${currentTemplate.label}" \u2014 ${templateActions.join(", ")}`
           : "click and type. enter commits, shift+enter newline"}
       </span>
     </div>

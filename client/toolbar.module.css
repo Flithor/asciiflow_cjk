@@ -324,6 +324,12 @@
   align-items: center;
 }
 
+.textPanelSelects {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
 .boxStyleBtnActive {
   color: var(--color-cyan);
   font-weight: bold;
@@ -453,7 +459,33 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   white-space: nowrap;
   max-height: 50vh;
+  /* Vertical scrolling only: options never scroll sideways, they clip. */
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Same scrollbar styling as the font picker (ui/components.module.css). */
+.customSelectPanel::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.customSelectPanel::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+
+.customSelectPanel::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border: 1px solid var(--color-bg);
+}
+
+.customSelectPanel::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+.customSelectPanel::-webkit-scrollbar-corner {
+  background: var(--color-bg);
 }
 
 .customSelectOption {
@@ -478,6 +510,41 @@
 .customSelectOptionActive {
   color: var(--color-accent);
   font-weight: bold;
+}
+
+.templatePanel {
+  max-width: 70vw;
+  min-width: 280px;
+}
+
+.templateGroupLabel {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size);
+  padding: var(--space-xs) var(--space-md) 0;
+  opacity: 0.6;
+}
+
+.templatePreview {
+  color: var(--color-text-muted);
+  margin-left: var(--space-md);
+  opacity: 0.7;
+}
+
+.templateHover {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg);
+  border: var(--border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size);
+  line-height: 1.4;
+  color: var(--color-text);
+  white-space: pre;
+  pointer-events: none;
 }
 
 /* --- Export panel (inline in second row) --- */

@@ -102,6 +102,7 @@ let composing = false;
 function acceptInput(value: string) {
   if (!value) return;
   if (store.currentTool === store.textTool) store.textTool.insert(value);
+  if (store.currentTool === store.templateTool) store.templateTool.insert(value);
   if (store.currentTool === store.freeformTool) store.freeformTool.handleKey(value);
 }
 
@@ -158,13 +159,12 @@ document.addEventListener("paste", (e) => {
   if (nativeClipboard(e)) return;
   e.preventDefault();
   const clipboardText = e.clipboardData.getData("text");
-  // Default to the center of the screen.
-  var position = screenToCell(new Vector(window.innerWidth / 2, window.innerHeight / 2));
-  // Use the select tool position if set.
-  if (store.selectTool.selectBox) {
-    position = store.selectTool.selectBox.topLeft();
-  }
-  if (store.toolMode() === ToolMode.TEXT && store.textTool.currentPosition) {
+  const textToolMode = store.toolMode() === ToolMode.TEXT;
+
+  // Text input mode takes single-line text at the caret. A paste that carries
+  // line breaks is a block paste, which the select tool owns.
+  if (textToolMode && store.currentTool === store.textTool) {
+    if (!store.textTool.currentPosition || /[\r\n]/.test(clipboardText)) return;
     // Commit the paste as its own undo step (so undo/redo treats it as one
     // operation), but keep the caret: backspace / delete still reach the
     // pasted characters because erasing committed text masks it in the text
@@ -172,6 +172,23 @@ document.addEventListener("paste", (e) => {
     store.textTool.insert(clipboardText);
     store.textTool.commit();
     return;
+  }
+
+  // Template mode pastes into the focused editable region only, clipped to the
+  // region's width (the tool's insert does both).
+  if (textToolMode && store.currentTool === store.templateTool) {
+    store.templateTool.insert(clipboardText);
+    return;
+  }
+
+  // Pasting a whole block is a select-tool gesture.
+  if (store.toolMode() !== ToolMode.SELECT) return;
+
+  // Default to the center of the screen.
+  var position = screenToCell(new Vector(window.innerWidth / 2, window.innerHeight / 2));
+  // Use the select tool position if set.
+  if (store.selectTool.selectBox) {
+    position = store.selectTool.selectBox.topLeft();
   }
   const pastedLayer = textToLayer(clipboardText, position);
   store.currentTool.cleanup();

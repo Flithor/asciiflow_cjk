@@ -241,6 +241,11 @@ export class DrawText extends AbstractDrawFunction {
         p = this.lead(p.down());
         break;
       default:
+        // Other control keys (e.g. "<escape>") are not text: typing them in
+        // would print the token itself.
+        if (value.length > 1 && value.startsWith("<") && value.endsWith(">")) {
+          return;
+        }
         return this.insert(value);
     }
     this.place(p);

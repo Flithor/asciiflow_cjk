@@ -6,9 +6,11 @@ import { DrawLine } from "#asciiflow/client/draw/line";
 import { DrawLorem } from "#asciiflow/client/draw/lorem";
 import { DrawNull } from "#asciiflow/client/draw/null";
 import { DrawSelect } from "#asciiflow/client/draw/select";
+import { DrawTemplate } from "#asciiflow/client/draw/template";
 import { DrawText } from "#asciiflow/client/draw/text";
 import { IExportConfig } from "#asciiflow/client/export";
 import { loadLoremBank } from "#asciiflow/client/lorem";
+import { DEFAULT_TEMPLATE_ID, getTemplate } from "#asciiflow/client/templates";
 import {
   CHAR_PIXELS_H,
   CHAR_PIXELS_V,
@@ -33,8 +35,11 @@ export enum ToolMode {
   TEXT = 7,
 }
 
-/** Text tool behaviour: type with the caret, or drag-fill a lorem ipsum block. */
-export type TextMode = "input" | "lorem";
+/**
+ * Text tool behaviour: type with the caret, drag-fill a lorem ipsum block, or
+ * stamp a template block.
+ */
+export type TextMode = "input" | "lorem" | "template";
 
 export interface IModifierKeys {
   shift?: boolean;
@@ -138,6 +143,7 @@ export interface AppState {
   freeformCharacter: string;
   textMode: TextMode;
   loremLanguage: string;
+  templateId: string;
   boxStyle: BoxStyleId;
   altPressed: boolean;
   currentCursor: string;
@@ -166,6 +172,7 @@ function initialState(): AppState {
     freeformCharacter: "x",
     textMode: readPersistent("textMode", "input") as TextMode,
     loremLanguage: readPersistent("loremLanguage", "en"),
+    templateId: readPersistent("templateId", DEFAULT_TEMPLATE_ID),
     boxStyle: readPersistent("boxStyle", "unicode") as BoxStyleId,
     altPressed: false,
     currentCursor: "default",
@@ -212,6 +219,7 @@ const selectTool = new DrawSelect();
 const freeformTool = new DrawFreeform();
 const textTool = new DrawText();
 const loremTool = new DrawLorem();
+const templateTool = new DrawTemplate();
 const nullTool = new DrawNull();
 
 // ---------------------------------------------------------------------------
@@ -261,6 +269,7 @@ export const store = {
   freeformTool,
   textTool,
   loremTool,
+  templateTool,
   nullTool,
 
   undo() {
@@ -268,12 +277,24 @@ export const store = {
       textTool.discard();
       return;
     }
+    if (
+      store.currentTool === templateTool &&
+      store.currentCanvas.scratch.size()
+    ) {
+      templateTool.discard();
+      return;
+    }
     store.currentCanvas.undo();
     if (store.currentTool === textTool) textTool.restoreCursor();
   },
 
   redo() {
-    if (store.currentTool === textTool && store.currentCanvas.scratch.size()) return;
+    if (
+      (store.currentTool === textTool || store.currentTool === templateTool) &&
+      store.currentCanvas.scratch.size()
+    ) {
+      return;
+    }
     store.currentCanvas.redo();
     if (store.currentTool === textTool) textTool.restoreCursor();
   },
@@ -283,6 +304,13 @@ export const store = {
     return useAppStore.getState().route;
   },
   setRoute(value: DrawingId) {
+    const previous = useAppStore.getState().route;
+    if (previous && previous.toString() !== value.toString()) {
+      // Switching drawings: drop the scratch gesture the text tools hold, so a
+      // pending text / template block does not follow into the next drawing.
+      if (store.currentTool === textTool) textTool.discard();
+      if (store.currentTool === templateTool) templateTool.discard();
+    }
     useAppStore.setState({ route: value });
   },
 
@@ -323,6 +351,20 @@ export const store = {
     setPersistent("loremLanguage", value);
     // Start fetching the word list in the background.
     void loadLoremBank(value);
+  },
+
+  // Template stamped by the text tool's "template" mode (persistent)
+  get templateId(): string {
+    const id = useAppStore.getState().templateId;
+    // A persisted id may point at a template that has since been removed.
+    return id && getTemplate(id) ? id : DEFAULT_TEMPLATE_ID;
+  },
+  setTemplateId(value: string) {
+    if (store.templateId === value) return;
+    setPersistent("templateId", value);
+    // A pending block is re-stamped where it is, so the change is visible at
+    // once instead of on the next click.
+    if (store.currentTool === templateTool) templateTool.onTemplateChange();
   },
 
   // Box-drawing character style used by the box / line / arrow tools
@@ -390,6 +432,8 @@ export const store = {
       : mode === ToolMode.TEXT
       ? store.textMode === "lorem"
         ? loremTool
+        : store.textMode === "template"
+        ? templateTool
         : textTool
       : mode === ToolMode.SELECT
       ? selectTool
