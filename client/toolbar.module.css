@@ -288,6 +288,10 @@
   gap: var(--space-sm);
 }
 
+.textPanelRowLabel {
+  color: var(--color-text-muted);
+}
+
 .textPanelHint {
   color: var(--color-text-muted);
   opacity: 0.6;
@@ -318,6 +322,11 @@
 .textLoremTrigger {
   display: inline-flex;
   align-items: center;
+}
+
+.boxStyleBtnActive {
+  color: var(--color-cyan);
+  font-weight: bold;
 }
 
 /* --- Character picker (in second row) --- */

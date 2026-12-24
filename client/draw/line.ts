@@ -1,10 +1,11 @@
+import { getBoxStyle } from "#asciiflow/client/box_style";
 import {
+  armWeight,
   connect,
   connectable,
   connects,
   disconnect,
 } from "#asciiflow/client/characters";
-import { UNICODE } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
 import { line } from "#asciiflow/client/draw/utils";
@@ -40,7 +41,7 @@ export class DrawLine extends AbstractDrawFunction {
     }
     const layer = new Layer();
     // Try to infer line orientation.
-    const characters = UNICODE;
+    const characters = getBoxStyle(store.boxStyle).chars;
     const startContext = cellContext(
       this.startPosition,
       store.currentCanvas.committed
@@ -67,14 +68,16 @@ export class DrawLine extends AbstractDrawFunction {
     // Full-width fonts draw the line glyphs across two cells: align the end to
     // that step so consecutive glyphs tile (a horizontal leg starts at
     // `start.x`). Vertical-only lines keep their column unchanged.
-    const step = cellWidth(UNICODE.lineHorizontal);
+    const step = cellWidth(characters.lineHorizontal);
     const endPosition = new Vector(
       this.startPosition.x +
         Math.trunc((this.endPosition.x - this.startPosition.x) / step) * step,
       this.endPosition.y
     );
 
-    layer.setFrom(line(this.startPosition, endPosition, horizontalFirst));
+    layer.setFrom(
+      line(this.startPosition, endPosition, horizontalFirst, characters)
+    );
 
     if (this.isArrow) {
       layer.set(
@@ -116,11 +119,21 @@ export class DrawLine extends AbstractDrawFunction {
             direction.opposite()
           ) && connectable(layer.get(position), direction)
       );
-      layer.set(position, connect(layer.get(position), incomingConnections));
+      let value = layer.get(position);
+      for (const direction of incomingConnections) {
+        const neighbour = combined.get(
+          adjacentCell(position, direction, combinedAt)
+        );
+        value = connect(
+          value,
+          direction,
+          armWeight(neighbour, direction.opposite()) ?? undefined
+        );
+      }
       layer.set(
         position,
         disconnect(
-          layer.get(position),
+          value,
           Direction.ALL.filter(
             (direction) => !incomingConnections.includes(direction)
           )

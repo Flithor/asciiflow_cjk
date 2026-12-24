@@ -1,3 +1,4 @@
+import { BoxStyleId } from "#asciiflow/client/box_style";
 import { DrawBox } from "#asciiflow/client/draw/box";
 import { DrawFreeform } from "#asciiflow/client/draw/freeform";
 import { IDrawFunction } from "#asciiflow/client/draw/function";
@@ -137,6 +138,7 @@ export interface AppState {
   freeformCharacter: string;
   textMode: TextMode;
   loremLanguage: string;
+  boxStyle: BoxStyleId;
   altPressed: boolean;
   currentCursor: string;
   modifierKeys: IModifierKeys;
@@ -164,6 +166,7 @@ function initialState(): AppState {
     freeformCharacter: "x",
     textMode: readPersistent("textMode", "input") as TextMode,
     loremLanguage: readPersistent("loremLanguage", "en"),
+    boxStyle: readPersistent("boxStyle", "unicode") as BoxStyleId,
     altPressed: false,
     currentCursor: "default",
     modifierKeys: {},
@@ -293,11 +296,11 @@ export const store = {
 
   // Text tool mode (input caret vs. lorem ipsum drag-fill)
   get textMode(): TextMode {
-    return useAppStore.getState().textMode;
+    return useAppStore.getState().textMode ?? "input";
   },
   setTextMode(value: TextMode) {
     const state = useAppStore.getState();
-    if (state.textMode === value) return;
+    if (store.textMode === value) return;
     const selection = store.currentCanvas.selection;
     if (state.selectedToolMode === ToolMode.TEXT) store.currentTool.cleanup();
     setPersistent("textMode", value);
@@ -313,13 +316,22 @@ export const store = {
 
   // Lorem ipsum language (persistent; non-base word lists load on demand)
   get loremLanguage(): string {
-    return useAppStore.getState().loremLanguage;
+    return useAppStore.getState().loremLanguage ?? "en";
   },
   setLoremLanguage(value: string) {
-    if (useAppStore.getState().loremLanguage === value) return;
+    if (store.loremLanguage === value) return;
     setPersistent("loremLanguage", value);
     // Start fetching the word list in the background.
     void loadLoremBank(value);
+  },
+
+  // Box-drawing character style used by the box / line / arrow tools
+  get boxStyle(): BoxStyleId {
+    return useAppStore.getState().boxStyle ?? "unicode";
+  },
+  setBoxStyle(value: BoxStyleId) {
+    if (store.boxStyle === value) return;
+    setPersistent("boxStyle", value);
   },
 
   // Selected tool mode
@@ -376,7 +388,7 @@ export const store = {
       : mode === ToolMode.FREEFORM
       ? freeformTool
       : mode === ToolMode.TEXT
-      ? useAppStore.getState().textMode === "lorem"
+      ? store.textMode === "lorem"
         ? loremTool
         : textTool
       : mode === ToolMode.SELECT

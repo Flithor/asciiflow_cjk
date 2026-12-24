@@ -1,79 +1,16 @@
+import { ICharacterSet, UNICODE } from "#asciiflow/client/box_style";
+import { BOX_GLYPH_VALUES } from "#asciiflow/client/characters";
+
+export { ICharacterSet, UNICODE, ASCII } from "#asciiflow/client/box_style";
 
 export const MAX_GRID_WIDTH = 2000;
 export const MAX_GRID_HEIGHT = 600;
-
-export interface ICharacterSet {
-  cornerTopLeft: string;
-  cornerTopRight: string;
-  cornerBottomRight: string;
-  cornerBottomLeft: string;
-  arrowLeft: string;
-  arrowRight: string;
-  arrowUp: string;
-  arrowDown: string;
-  lineVertical: string;
-  lineHorizontal: string;
-  junctionDown: string;
-  junctionUp: string;
-  junctionLeft: string;
-  junctionRight: string;
-  junctionAll: string;
-}
-
-export const UNICODE: ICharacterSet = {
-  cornerTopLeft: "┌",
-  cornerTopRight: "┐",
-  cornerBottomRight: "┘",
-  cornerBottomLeft: "└",
-  arrowLeft: "◄",
-  arrowRight: "►",
-  arrowUp: "▲",
-  arrowDown: "▼",
-  lineVertical: "│",
-  lineHorizontal: "─",
-  junctionDown: "┬",
-  junctionUp: "┴",
-  junctionLeft: "┤",
-  junctionRight: "├",
-  junctionAll: "┼",
-};
-
-export const ASCII: ICharacterSet = {
-  cornerTopLeft: "+",
-  cornerTopRight: "+",
-  cornerBottomRight: "+",
-  cornerBottomLeft: "+",
-  arrowLeft: "<",
-  arrowRight: ">",
-  arrowUp: "^",
-  arrowDown: "v",
-  lineVertical: "|",
-  lineHorizontal: "-",
-  junctionDown: "+",
-  junctionUp: "+",
-  junctionLeft: "+",
-  junctionRight: "+",
-  junctionAll: "+",
-};
 
 export const SPECIAL_VALUE = UNICODE.junctionAll;
 export const ALT_SPECIAL_VALUE = UNICODE.arrowRight;
 
 type ICharacter = keyof ICharacterSet;
 
-const SPECIAL_VALUE_KEYS: ICharacter[] = [
-  "cornerTopLeft",
-  "cornerTopRight",
-  "cornerBottomRight",
-  "cornerBottomLeft",
-  "lineVertical",
-  "lineHorizontal",
-  "junctionDown",
-  "junctionUp",
-  "junctionLeft",
-  "junctionRight",
-  "junctionAll",
-];
 const ALT_SPECIAL_VALUE_KEYS: ICharacter[] = [
   "arrowLeft",
   "arrowRight",
@@ -81,17 +18,11 @@ const ALT_SPECIAL_VALUE_KEYS: ICharacter[] = [
   "arrowDown",
 ];
 
-export const SPECIAL_VALUES = [
-  ...new Set([
-    ...SPECIAL_VALUE_KEYS.map((key) => UNICODE[key]),
-    // ...SPECIAL_VALUE_KEYS.map((key) => ASCII[key]),
-  ]),
-];
+export const SPECIAL_VALUES = [...BOX_GLYPH_VALUES];
 
 export const ALT_SPECIAL_VALUES = [
   ...new Set([
     ...ALT_SPECIAL_VALUE_KEYS.map((key) => UNICODE[key]),
-    // ...ALT_SPECIAL_VALUE_KEYS.map((key) => ASCII[key]),
   ]),
 ];
 

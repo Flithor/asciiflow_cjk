@@ -1,4 +1,4 @@
-import { ASCII, UNICODE } from "#asciiflow/client/constants";
+import { asciiGlyph } from "#asciiflow/client/characters";
 import styles from "#asciiflow/client/toolbar.module.css";
 import { DrawingId, store, useAppStore } from "#asciiflow/client/store";
 import { layerToText } from "#asciiflow/client/text_utils";
@@ -203,14 +203,8 @@ function applyConfig(text: string, exportConfig: IExportConfig) {
     text = lines.join("\n");
   }
   if (exportConfig.characters === "basic") {
-    const unicodeToAscii = new Map(
-      Object.entries(UNICODE).map(([key, value]) => [
-        value,
-        (ASCII as any)[key],
-      ])
-    );
     text = [...text]
-      .map((value) => unicodeToAscii.get(value) || value)
+      .map((value) => asciiGlyph(value) ?? value)
       .join("");
   }
   if (exportConfig.indent) {

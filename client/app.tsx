@@ -165,10 +165,12 @@ document.addEventListener("paste", (e) => {
     position = store.selectTool.selectBox.topLeft();
   }
   if (store.toolMode() === ToolMode.TEXT && store.textTool.currentPosition) {
-    // Keep the pasted text in the text layer, exactly like typed text: it
-    // stays editable (backspace / delete) until Enter or a tool switch
-    // commits it. Committing here would put it out of reach of the caret.
+    // Commit the paste as its own undo step (so undo/redo treats it as one
+    // operation), but keep the caret: backspace / delete still reach the
+    // pasted characters because erasing committed text masks it in the text
+    // layer again.
     store.textTool.insert(clipboardText);
+    store.textTool.commit();
     return;
   }
   const pastedLayer = textToLayer(clipboardText, position);

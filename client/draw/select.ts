@@ -1,10 +1,13 @@
 import { cellWidth, TRAIL } from "#asciiflow/client/width";
+import { getBoxStyle } from "#asciiflow/client/box_style";
 import {
+  armWeight,
   connect,
   connectable,
   connects,
   disconnect,
   isBoxDrawing,
+  styleOf,
 } from "#asciiflow/client/characters";
 import { Box } from "#asciiflow/client/common";
 import { KEY_BACKSPACE, KEY_DELETE, UNICODE } from "#asciiflow/client/constants";
@@ -370,8 +373,11 @@ export class DrawSelect extends AbstractDrawFunction {
       // "turning" a line, rather than the generic line-tool heuristic.
       const flip = Boolean(modifierKeys.ctrl || modifierKeys.shift);
       const horizontalFirst = horizontalSegment !== flip;
+      const chars = getBoxStyle(
+        styleOf(committed.get(cells[0])) ?? "unicode"
+      ).chars;
 
-      layer.setFrom(line(anchor, target, horizontalFirst));
+      layer.setFrom(line(anchor, target, horizontalFirst, chars));
       if (isArrow) {
         layer.set(target, arrowFor(anchor, target, horizontalFirst));
       }
@@ -385,11 +391,18 @@ export class DrawSelect extends AbstractDrawFunction {
             connects(combined.get(pos.add(d)), d.opposite()) &&
             connectable(layer.get(pos), d)
         );
-        layer.set(pos, connect(layer.get(pos), incoming));
+        let value = layer.get(pos);
+        for (const d of incoming) {
+          value = connect(
+            value,
+            d,
+            armWeight(combined.get(pos.add(d)), d.opposite()) ?? undefined
+          );
+        }
         layer.set(
           pos,
           disconnect(
-            layer.get(pos),
+            value,
             Direction.ALL.filter((d) => !incoming.includes(d))
           )
         );

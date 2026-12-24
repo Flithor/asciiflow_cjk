@@ -1,5 +1,12 @@
-import { connects, isArrow } from "#asciiflow/client/characters";
-import * as constants from "#asciiflow/client/constants";
+import {
+  connects,
+  isArrow,
+  isHorizontalLine,
+  isStraightAlong,
+  isVerticalLine,
+  lineGlyph,
+  styleOf,
+} from "#asciiflow/client/characters";
 import { isSpecial } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
@@ -12,10 +19,7 @@ export class DrawMove extends AbstractDrawFunction {
 
   start(position: Vector) {
     const value = store.currentCanvas.committed.get(position);
-    if (
-      value !== constants.UNICODE.lineHorizontal &&
-      value !== constants.UNICODE.lineVertical
-    ) {
+    if (!isHorizontalLine(value) && !isVerticalLine(value)) {
       return;
     }
 
@@ -89,16 +93,19 @@ export class DrawMove extends AbstractDrawFunction {
       );
     }
     // Extend any attachments that need to be extended.
+    const style =
+      styleOf(store.currentCanvas.committed.get(this.trace.positions[0])) ??
+      "unicode";
     for (const attachment of this.trace.attachments) {
       if (attachment.direction === moveDirection.opposite()) {
+        const horizontal =
+          attachment.direction === Direction.LEFT ||
+          attachment.direction === Direction.RIGHT;
         for (let i = 1; i <= moveUnits; i++) {
           // TODO: Deal with arrows.
           layer.set(
             attachment.source.add(attachment.direction.scale(-i)),
-            attachment.direction === Direction.LEFT ||
-              attachment.direction === Direction.RIGHT
-              ? constants.UNICODE.lineHorizontal
-              : constants.UNICODE.lineVertical
+            lineGlyph(style, horizontal)
           );
         }
       }
@@ -112,10 +119,10 @@ export class DrawMove extends AbstractDrawFunction {
 
   getCursor(position: Vector) {
     const value = store.currentCanvas.committed.get(position);
-    if (value === constants.UNICODE.lineHorizontal) {
+    if (isHorizontalLine(value)) {
       return "ns-resize";
     }
-    if (value === constants.UNICODE.lineVertical) {
+    if (isVerticalLine(value)) {
       return "ew-resize";
     }
     if (isSpecial(store.currentCanvas.committed.get(position))) {
@@ -142,20 +149,16 @@ interface ILineTrace {
 
 function traceLine(layer: Layer, position: Vector): ILineTrace {
   const value = layer.get(position);
-  if (
-    value !== constants.UNICODE.lineHorizontal &&
-    value !== constants.UNICODE.lineVertical
-  ) {
+  const horizontal = isHorizontalLine(value);
+  if (!horizontal && !isVerticalLine(value)) {
     throw new Error(`Expected line, got ${value}`);
   }
-  const directions =
-    value === constants.UNICODE.lineHorizontal
-      ? [Direction.LEFT, Direction.RIGHT]
-      : [Direction.UP, Direction.DOWN];
-  const attachmentDirections =
-    value === constants.UNICODE.lineHorizontal
-      ? [Direction.UP, Direction.DOWN]
-      : [Direction.LEFT, Direction.RIGHT];
+  const directions = horizontal
+    ? [Direction.LEFT, Direction.RIGHT]
+    : [Direction.UP, Direction.DOWN];
+  const attachmentDirections = horizontal
+    ? [Direction.UP, Direction.DOWN]
+    : [Direction.LEFT, Direction.RIGHT];
 
   const positions: Vector[] = [position];
   const attachments: ILineAttachmentTrace[] = [];
@@ -216,8 +219,7 @@ function traceLine(layer: Layer, position: Vector): ILineTrace {
   }
 
   return {
-    orientation:
-      value === constants.UNICODE.lineHorizontal ? "horizontal" : "vertical",
+    orientation: horizontal ? "horizontal" : "vertical",
     positions,
     attachments,
   };
@@ -228,17 +230,13 @@ function traceAttachment(
   position: Vector,
   direction: Direction
 ): ILineAttachmentTrace {
-  const traceValue =
-    direction === Direction.LEFT || direction === Direction.RIGHT
-      ? constants.UNICODE.lineHorizontal
-      : constants.UNICODE.lineVertical;
   const sourceValue = layer.get(position);
   let tracePosition = position;
   while (true) {
     const nextPosition = adjacentCell(tracePosition, direction, (p) =>
       layer.get(p)
     );
-    if (layer.get(nextPosition) !== traceValue) {
+    if (!isStraightAlong(layer.get(nextPosition), direction)) {
       break;
     }
     tracePosition = nextPosition;

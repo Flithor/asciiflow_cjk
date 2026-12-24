@@ -1,10 +1,11 @@
 import { cellWidth, TRAIL } from "#asciiflow/client/width";
 import {
+  armWeight,
   connects,
   isArrow,
   isBoxDrawing,
+  lineGlyphForWeight,
 } from "#asciiflow/client/characters";
-import { UNICODE } from "#asciiflow/client/constants";
 import { Direction } from "#asciiflow/client/direction";
 import { LegacyRenderLayer } from "#asciiflow/client/render_layer";
 import { layerToText, textToLayer } from "#asciiflow/client/text_utils";
@@ -181,7 +182,12 @@ export function reflowLayer(layer: Layer): void {
         );
         const slots = Math.floor((endX - startX) / 2);
         const inner =
-          end - i >= 1 ? tokens[i + 1].value : UNICODE.lineHorizontal;
+          end - i >= 1
+            ? tokens[i + 1].value
+            : lineGlyphForWeight(
+                armWeight(token.value, Direction.RIGHT) ?? "light",
+                true
+              );
         for (let k = 0; k <= slots; k++) {
           // First and last slot keep the run's end glyphs (the corners); a
           // single-slot run keeps the first one, so the corner is not replaced
@@ -244,7 +250,10 @@ export function reflowLayer(layer: Layer): void {
             x + 1,
             y,
             box && connects(value, Direction.RIGHT)
-              ? UNICODE.lineHorizontal
+              ? lineGlyphForWeight(
+                  armWeight(value, Direction.RIGHT) ?? "light",
+                  true
+                )
               : " "
           );
         }

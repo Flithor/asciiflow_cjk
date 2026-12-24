@@ -122,6 +122,14 @@ describe("DrawText", () => {
     assert.equal(committed().split("\n")[0], "┌───┐");
   });
 
+  it("restores a full-width character's line with two half-width glyphs", () => {
+    setCommitted("┌─中─┐");
+    tool.start(new Vector(4, 0)); // caret on the '─' right of 中
+    tool.handleKey(KEY_BACKSPACE, {});
+    // 中 owned two cells, so the half-width '─' has to fill both.
+    assert.equal(combined(), "┌────┐");
+  });
+
   it("restores the line a row implies when committed text on it is erased", () => {
     setCommitted("┌─ab─┐");
     tool.start(new Vector(3, 0)); // caret on 'b'

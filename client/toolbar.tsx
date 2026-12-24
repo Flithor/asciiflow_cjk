@@ -1,5 +1,6 @@
 import { ASCII, UNICODE } from "#asciiflow/client/constants";
 import { ExportPanel } from "#asciiflow/client/export";
+import { BOX_STYLES, getBoxStyle } from "#asciiflow/client/box_style";
 import { listMonospaceFonts } from "#asciiflow/client/font";
 import { LOREM_LANGUAGES } from "#asciiflow/client/lorem";
 import { DrawingId, store, ToolMode, useAppStore } from "#asciiflow/client/store";
@@ -105,8 +106,15 @@ export function Toolbar() {
     !isShared && selectedToolMode === ToolMode.FREEFORM && panel === null;
   const showTextPanel =
     !isShared && selectedToolMode === ToolMode.TEXT && panel === null;
+  const showBoxStylePanel =
+    !isShared &&
+    panel === null &&
+    (selectedToolMode === ToolMode.BOX ||
+      selectedToolMode === ToolMode.LINES ||
+      selectedToolMode === ToolMode.ARROWS);
 
-  const showSecondRow = panel !== null || showFreeformPicker || showTextPanel;
+  const showSecondRow =
+    panel !== null || showFreeformPicker || showTextPanel || showBoxStylePanel;
 
   return (
     <div className={styles.topBarWrapper}>
@@ -222,6 +230,7 @@ export function Toolbar() {
           {panel === "view" && <ViewPanel />}
           {showFreeformPicker && <DrawPanel />}
           {showTextPanel && <TextPanel />}
+          {showBoxStylePanel && <BoxStylePanel />}
         </div>
       )}
     </div>
@@ -532,6 +541,53 @@ function TextPanel() {
           ? "drag a region to fill with lorem ipsum"
           : "click and type. enter commits, shift+enter newline"}
       </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Box style panel — box-drawing character style for box / line tools
+// ---------------------------------------------------------------------------
+
+function BoxStylePanel() {
+  const boxStyle = useAppStore((s) => s.boxStyle);
+  const selectedToolMode = useAppStore((s) => s.selectedToolMode);
+  const current = getBoxStyle(boxStyle);
+  const hint =
+    selectedToolMode === ToolMode.BOX
+      ? "drag corner to corner"
+      : "drag start to end. shift changes orientation";
+
+  const renderStyle = (style: (typeof BOX_STYLES)[number]) => {
+    const sample = style.dashed
+      ? `${style.chars.lineHorizontal}${style.chars.lineVertical}`
+      : `${style.chars.cornerTopLeft}${style.chars.lineHorizontal}${style.chars.cornerTopRight}`;
+    return (
+      <button
+        key={style.id}
+        className={[
+          styles.textModeBtn,
+          style.id === current.id ? styles.boxStyleBtnActive : "",
+        ].filter(Boolean).join(" ")}
+        onClick={() => store.setBoxStyle(style.id)}
+        data-testid={`box-style-${style.id}`}
+      >
+        {style.label} {sample}
+      </button>
+    );
+  };
+
+  return (
+    <div className={styles.textPanel} data-testid="box-style-panel">
+      <div className={styles.textPanelRow}>
+        <span className={styles.textPanelRowLabel}>style:</span>
+        {BOX_STYLES.filter((style) => !style.dashed).map(renderStyle)}
+      </div>
+      <div className={styles.textPanelRow}>
+        <span className={styles.textPanelRowLabel}>dashed:</span>
+        {BOX_STYLES.filter((style) => style.dashed).map(renderStyle)}
+      </div>
+      <span className={styles.textPanelHint}>{hint}</span>
     </div>
   );
 }

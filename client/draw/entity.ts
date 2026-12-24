@@ -1,8 +1,17 @@
 import {
+  getBoxStyle,
+  ICharacterSet,
+} from "#asciiflow/client/box_style";
+import {
   connects,
   connections,
   isArrow,
   isBoxDrawing,
+  isCornerGlyph,
+  isHorizontalLine,
+  isStraightAlong,
+  isVerticalLine,
+  styleOf,
 } from "#asciiflow/client/characters";
 import { Box } from "#asciiflow/client/common";
 import { UNICODE } from "#asciiflow/client/constants";
@@ -16,8 +25,10 @@ import { snap } from "#asciiflow/client/snap";
 import { Vector } from "#asciiflow/client/vector";
 import { TRAIL, cellWidth } from "#asciiflow/client/width";
 
-const H = UNICODE.lineHorizontal;
-const V = UNICODE.lineVertical;
+/** Box-drawing style of a glyph, falling back to the default single-line style. */
+function styleOfGlyph(value: string | null | undefined) {
+  return styleOf(value ?? "") ?? "unicode";
+}
 
 /** A cell holds something other than empty/space. */
 export function isContent(value: string) {
@@ -70,9 +81,9 @@ export function detectLineTip(layer: Layer, position: Vector): LineTip | null {
   const lead = glyphLead(position, valueAt);
   const value = layer.get(lead);
   let axis: "horizontal" | "vertical" | null = null;
-  if (value === H) {
+  if (isHorizontalLine(value)) {
     axis = "horizontal";
-  } else if (value === V) {
+  } else if (isVerticalLine(value)) {
     axis = "vertical";
   } else if (isArrow(value)) {
     axis =
@@ -119,13 +130,13 @@ export function traceLineFromTip(
   let current = adjacentCell(tip, bodyDir, valueAt);
   for (let steps = 0; steps < 1000; steps++) {
     const value = layer.get(current);
-    if (value === straightCharFor(bodyDir)) {
+    if (isStraightAlong(value, bodyDir)) {
       cells.push(current);
       current = adjacentCell(current, bodyDir, valueAt);
       continue;
     }
     // First corner → it's the pivot; include it and stop.
-    if (BENDS.has(value) && connects(value, bodyDir.opposite())) {
+    if (isCornerGlyph(value) && connects(value, bodyDir.opposite())) {
       cells.push(current);
       return { cells, anchor: current };
     }
@@ -380,13 +391,6 @@ export interface BoxAttachment {
   arrowIntoBox?: boolean;
 }
 
-const BENDS = new Set([
-  UNICODE.cornerTopLeft,
-  UNICODE.cornerTopRight,
-  UNICODE.cornerBottomRight,
-  UNICODE.cornerBottomLeft,
-]);
-
 /** Where a corner turns to, given the direction we arrived travelling. */
 function turnFrom(value: string, dir: Direction): Direction | null {
   for (const d of connections(value)) {
@@ -397,14 +401,10 @@ function turnFrom(value: string, dir: Direction): Direction | null {
   return null;
 }
 
-function straightCharFor(out: Direction) {
-  return out === Direction.LEFT || out === Direction.RIGHT ? H : V;
-}
-
 /** Perimeter cells of a box paired with their outward direction(s). */
-function perimeter(box: Box): Array<[Vector, Direction]> {
+function perimeter(box: Box, chars: ICharacterSet): Array<[Vector, Direction]> {
   const out: Array<[Vector, Direction]> = [];
-  const step = cellWidth(H);
+  const step = cellWidth(chars.lineHorizontal);
   for (let x = box.left(); x <= box.right(); x += step) {
     out.push([new Vector(x, box.top()), Direction.UP]);
     out.push([new Vector(x, box.bottom()), Direction.DOWN]);
@@ -424,19 +424,19 @@ function perimeter(box: Box): Array<[Vector, Direction]> {
 export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
   const attachments: BoxAttachment[] = [];
   const valueAt = (p: Vector) => layer.get(p);
-  for (const [anchor, out] of perimeter(box)) {
+  const chars = getBoxStyle(styleOfGlyph(layer.get(box.topLeft()))).chars;
+  for (const [anchor, out] of perimeter(box, chars)) {
     const first = adjacentCell(anchor, out, valueAt);
     const firstValue = layer.get(first);
 
     // Case A: a straight line leaving the box, pointing back at it.
     const straightOut =
-      firstValue === straightCharFor(out) &&
-      connects(firstValue, out.opposite());
+      isStraightAlong(firstValue, out) && connects(firstValue, out.opposite());
     // Case B: an arrow head pointing into the box, with a line behind it.
     const behind = adjacentCell(first, out, valueAt);
     const arrowIntoBox =
       firstValue === ARROWS.get(out.opposite()) &&
-      layer.get(behind) === straightCharFor(out) &&
+      isStraightAlong(layer.get(behind), out) &&
       connects(layer.get(behind), out.opposite());
 
     if (!straightOut && !arrowIntoBox) {
@@ -453,13 +453,13 @@ export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
     }
     for (let steps = 0; steps < 1000; steps++) {
       const value = layer.get(current);
-      if (value === straightCharFor(dir)) {
+      if (isStraightAlong(value, dir)) {
         runCells.push(current);
         current = adjacentCell(current, dir, valueAt);
         continue;
       }
       // Follow a corner round the bend.
-      if (BENDS.has(value) && connects(value, dir.opposite())) {
+      if (isCornerGlyph(value) && connects(value, dir.opposite())) {
         const next = turnFrom(value, dir);
         if (!next) {
           break;
@@ -476,27 +476,33 @@ export function traceBoxAttachments(layer: Layer, box: Box): BoxAttachment[] {
   return attachments;
 }
 
-const CORNERS: { [key: string]: string } = {
-  "left,up": UNICODE.cornerBottomRight, // ┘
-  "left,down": UNICODE.cornerTopRight, // ┐
-  "right,up": UNICODE.cornerBottomLeft, // └
-  "right,down": UNICODE.cornerTopLeft, // ┌
-};
-
-function cornerFor(a: Direction, b: Direction) {
+function cornerFor(a: Direction, b: Direction, chars: ICharacterSet) {
   const horizontal = a === Direction.LEFT || a === Direction.RIGHT ? a : b;
   const vertical = a === Direction.UP || a === Direction.DOWN ? a : b;
-  const h = horizontal === Direction.LEFT ? "left" : "right";
-  const v = vertical === Direction.UP ? "up" : "down";
-  return CORNERS[`${h},${v}`];
+  if (horizontal === Direction.LEFT) {
+    return vertical === Direction.UP
+      ? chars.cornerBottomRight
+      : chars.cornerTopRight;
+  }
+  return vertical === Direction.UP
+    ? chars.cornerBottomLeft
+    : chars.cornerTopLeft;
 }
 
-function drawStraight(layer: Layer, from: Vector, to: Vector, excludeEnd: boolean) {
+function drawStraight(
+  layer: Layer,
+  from: Vector,
+  to: Vector,
+  excludeEnd: boolean,
+  chars: ICharacterSet
+) {
   const horizontal = to.y === from.y;
-  const char = horizontal ? H : V;
+  const char = horizontal ? chars.lineHorizontal : chars.lineVertical;
   // Step by the glyph width horizontally so full-width line glyphs tile
   // instead of overwriting each other's continuation cell.
-  const stepX = horizontal ? Math.sign(to.x - from.x) * cellWidth(H) : 0;
+  const stepX = horizontal
+    ? Math.sign(to.x - from.x) * cellWidth(chars.lineHorizontal)
+    : 0;
   const stepY = horizontal ? 0 : Math.sign(to.y - from.y);
   let p = from;
   for (let guard = 0; guard < 1000; guard++) {
@@ -536,7 +542,8 @@ function drawConnector(
   from: Vector,
   to: Vector,
   out: Direction,
-  farValue: string
+  farValue: string,
+  chars: ICharacterSet
 ) {
   if (from.equals(to)) {
     return;
@@ -547,10 +554,10 @@ function drawConnector(
     : new Vector(from.x, to.y);
 
   // First leg leaves the box; exclude `bend` if it coincides with the far end.
-  drawStraight(layer, from, bend, bend.equals(to));
+  drawStraight(layer, from, bend, bend.equals(to), chars);
   let approach = out;
   if (!bend.equals(to)) {
-    drawStraight(layer, bend, to, true);
+    drawStraight(layer, bend, to, true, chars);
     approach = new Vector(
       Math.sign(to.x - bend.x),
       Math.sign(to.y - bend.y)
@@ -564,7 +571,7 @@ function drawConnector(
       : to.x > bend.x
       ? Direction.RIGHT
       : Direction.LEFT;
-    layer.set(bend, cornerFor(out.opposite(), next));
+    layer.set(bend, cornerFor(out.opposite(), next, chars));
   }
   // Keep an arrow head pointing the way the line now arrives.
   if (isArrow(farValue)) {
@@ -589,6 +596,7 @@ export function moveBoxWithAttachments(
 ): Layer {
   const layer = new Layer();
   const content = cellsInBox(committed, box);
+  const chars = getBoxStyle(styleOfGlyph(committed.get(box.topLeft()))).chars;
 
   // Erase the box and the old connector runs.
   for (const cell of content) {
@@ -614,7 +622,8 @@ export function moveBoxWithAttachments(
       newAnchor,
       attachment.far,
       attachment.out,
-      committed.get(attachment.far)
+      committed.get(attachment.far),
+      chars
     );
     // An arrow that terminates into the box rides along, still pointing in.
     if (attachment.arrowIntoBox) {

@@ -1,7 +1,11 @@
 import { Box } from "#asciiflow/client/common";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
-import { connects, isBoxDrawing } from "#asciiflow/client/characters";
-import { UNICODE } from "#asciiflow/client/constants";
+import {
+  armWeight,
+  connects,
+  isBoxDrawing,
+  lineGlyphForWeight,
+} from "#asciiflow/client/characters";
 import { Direction } from "#asciiflow/client/direction";
 import { Layer, LayerView } from "#asciiflow/client/layer";
 import { store, IModifierKeys } from "#asciiflow/client/store";
@@ -128,9 +132,9 @@ export class DrawText extends AbstractDrawFunction {
     const left = nearestBox(-1);
     const right = nearestBox(1);
     if (!left || !right) return null;
-    return connects(left, Direction.RIGHT) && connects(right, Direction.LEFT)
-      ? UNICODE.lineHorizontal
-      : null;
+    const weight = armWeight(left, Direction.RIGHT);
+    if (weight == null || !connects(right, Direction.LEFT)) return null;
+    return lineGlyphForWeight(weight, true);
   }
 
   /**
@@ -146,6 +150,19 @@ export class DrawText extends AbstractDrawFunction {
    * other blank is a real erase. Text that sits on a commented line (pasted or
    * committed earlier) restores the implied line when erased.
    */
+  /**
+   * Write a restored line glyph at `position`. A full-width character owned two
+   * cells: when the (half-width) line glyph only covers one cell it has to be
+   * written twice to close the line; a full-width line glyph covers both cells
+   * by itself.
+   */
+  private restoreLine(position: Vector, glyph: string, overWide: boolean) {
+    this.textLayer.set(position, glyph);
+    if (overWide && cellWidth(glyph) === 1) {
+      this.textLayer.set(position.right(), glyph);
+    }
+  }
+
   private erase(p: Vector) {
     const typed = this.textLayer.get(p);
     const committed = store.currentCanvas.committed.get(p);
@@ -174,7 +191,12 @@ export class DrawText extends AbstractDrawFunction {
 
     if (committed != null && committed !== " ") {
       // Committed text: the row may imply a commented line under it.
-      this.textLayer.set(p, this.impliedBoxGlyph(p) ?? " ");
+      const implied = this.impliedBoxGlyph(p);
+      if (implied) {
+        this.restoreLine(p, implied, cellWidth(committed) === 2);
+      } else {
+        this.textLayer.set(p, " ");
+      }
       return;
     }
 

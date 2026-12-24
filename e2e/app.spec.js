@@ -263,7 +263,7 @@ test("type multiline text", async ({ page }) => {
   expect(text.split("\n")).toEqual(["AB", "CD"]);
 });
 
-test("pasted text stays editable until Enter", async ({ page, context }) => {
+test("pasted text can be deleted with backspace", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   await selectTool(page, "text");
@@ -274,8 +274,8 @@ test("pasted text stays editable until Enter", async ({ page, context }) => {
   await page.keyboard.press("Control+v");
   await waitForRender(page, rv);
 
-  // Still in the text layer: backspace removes the pasted glyphs one by one,
-  // including the full-width ones.
+  // The paste is its own undo step; backspace still reaches the pasted glyphs
+  // one by one, including the full-width ones.
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press("Backspace");
     await page.waitForTimeout(120);
@@ -285,6 +285,33 @@ test("pasted text stays editable until Enter", async ({ page, context }) => {
 
   const text = await getCommittedText(page);
   expect(text).toBe("中");
+});
+
+test("undo reverts the erase, redo redoes the paste", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await selectTool(page, "text");
+  await clickCell(page, 0, 0);
+
+  await page.evaluate(() => navigator.clipboard.writeText("hello"));
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(200);
+  expect(await getCommittedText(page)).toBe("hello");
+
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(200);
+  // Undo reverts the erase, not the whole paste.
+  expect(await getCommittedText(page)).toBe("hello");
+
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(200);
+  expect(await getCommittedText(page)).toBe("");
+
+  await page.keyboard.press("Control+y");
+  await page.waitForTimeout(200);
+  expect(await getCommittedText(page)).toBe("hello");
 });
 
 // ---------------------------------------------------------------------------

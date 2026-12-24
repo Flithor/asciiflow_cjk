@@ -1,5 +1,5 @@
+import { getBoxStyle } from "#asciiflow/client/box_style";
 import { Box } from "#asciiflow/client/common";
-import { UNICODE } from "#asciiflow/client/constants";
 import { AbstractDrawFunction } from "#asciiflow/client/draw/function";
 import { Layer } from "#asciiflow/client/layer";
 import { snap } from "#asciiflow/client/snap";
@@ -17,11 +17,12 @@ export class DrawBox extends AbstractDrawFunction {
   move(position: Vector) {
     const layer = new Layer();
     const box = new Box(this.startPosition, position);
+    const characters = getBoxStyle(store.boxStyle).chars;
 
     // Full-width fonts draw box glyphs across two cells, so align the box to the
     // step of the line glyph: consecutive `─` tile instead of each one erasing
     // the previous glyph's continuation cell.
-    const step = cellWidth(UNICODE.lineHorizontal);
+    const step = cellWidth(characters.lineHorizontal);
     const left = box.left();
     const right = left + Math.trunc((box.right() - left) / step) * step;
     const top = box.top();
@@ -29,22 +30,22 @@ export class DrawBox extends AbstractDrawFunction {
 
     if (right != left) {
       for (let x = left; x <= right; x += step) {
-        layer.set(new Vector(x, top), UNICODE.lineHorizontal);
-        layer.set(new Vector(x, bottom), UNICODE.lineHorizontal);
+        layer.set(new Vector(x, top), characters.lineHorizontal);
+        layer.set(new Vector(x, bottom), characters.lineHorizontal);
       }
     }
     if (top != bottom) {
       for (let y = top; y <= bottom; y++) {
-        layer.set(new Vector(left, y), UNICODE.lineVertical);
-        layer.set(new Vector(right, y), UNICODE.lineVertical);
+        layer.set(new Vector(left, y), characters.lineVertical);
+        layer.set(new Vector(right, y), characters.lineVertical);
       }
     }
 
     if (left != right && top != bottom) {
-      layer.set(new Vector(left, top), UNICODE.cornerTopLeft);
-      layer.set(new Vector(right, top), UNICODE.cornerTopRight);
-      layer.set(new Vector(right, bottom), UNICODE.cornerBottomRight);
-      layer.set(new Vector(left, bottom), UNICODE.cornerBottomLeft);
+      layer.set(new Vector(left, top), characters.cornerTopLeft);
+      layer.set(new Vector(right, top), characters.cornerTopRight);
+      layer.set(new Vector(right, bottom), characters.cornerBottomRight);
+      layer.set(new Vector(left, bottom), characters.cornerBottomLeft);
     }
 
     // Connect the box to any adjacent lines/boxes (and tidy the junctions),

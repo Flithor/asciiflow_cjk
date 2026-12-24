@@ -1,11 +1,12 @@
 import {
+  armWeight,
   connect,
   connectable,
-  connectionGlyph,
   connects,
   disconnect,
   isArrow,
   isBoxDrawing,
+  normalizeGlyph,
 } from "#asciiflow/client/characters";
 import { Direction } from "#asciiflow/client/direction";
 import { adjacentCell, Layer, LayerView } from "#asciiflow/client/layer";
@@ -45,7 +46,9 @@ export function snap(
       if (!isBoxDrawing(adjacentValue)) {
         continue;
       }
-      // Connect to adjacent box drawing characters.
+      // Connect to adjacent box drawing characters, taking the neighbour's
+      // stroke weight so a single line meeting a double border gets a mixed
+      // connector (e.g. ╫) instead of a same-weight junction.
       if (
         connects(adjacentValue, direction.opposite()) &&
         !connects(value, direction) &&
@@ -53,7 +56,11 @@ export function snap(
       ) {
         layer.set(
           position,
-          connect(modifiedScratch.get(position), [direction])
+          connect(
+            modifiedScratch.get(position),
+            [direction],
+            armWeight(adjacentValue, direction.opposite()) ?? undefined
+          )
         );
       }
       // Connect adjacent box drawing characters to this character. Base this on
@@ -70,7 +77,11 @@ export function snap(
       ) {
         layer.set(
           adjacentPosition,
-          connect(currentAdjacent, [direction.opposite()])
+          connect(
+            currentAdjacent,
+            [direction.opposite()],
+            armWeight(value, direction) ?? undefined
+          )
         );
       }
     }
@@ -154,7 +165,7 @@ export function snap(
         const neighbour = stateAt(adjacentFromState(position, direction));
         return isBoxDrawing(neighbour) && connects(neighbour, direction.opposite());
       });
-      const glyph = connectionGlyph(dirs);
+      const glyph = normalizeGlyph(value, dirs);
       if (glyph && glyph !== value) {
         layer.set(position, glyph);
       }
