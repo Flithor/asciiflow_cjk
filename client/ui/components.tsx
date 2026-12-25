@@ -275,7 +275,8 @@ export function Toast({
   }, [open]);
 
   React.useEffect(() => {
-    if (!open) return;
+    // A non-positive duration keeps the toast open until `open` turns false.
+    if (!open || duration <= 0) return;
     const timer = setTimeout(() => onClose(), duration);
     return () => clearTimeout(timer);
   }, [open, duration]);

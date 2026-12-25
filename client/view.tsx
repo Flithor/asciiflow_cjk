@@ -260,18 +260,15 @@ function render(canvas: HTMLCanvasElement, showCaret = false) {
         (span === 2 && scratch.has(position.right()))) continue;
     text(position, value, span);
   }
-  // Highlight the text layer only for shape tools (what a drag is about to
-  // commit). Text being typed is drawn on its own — the caret marks the edit
-  // position and the glyphs read as ordinary text, without a background block.
-  if (store.currentTool !== store.textTool) {
-    highlightCells(
-      scratch.keys().filter((position) => {
-        const value = scratch.get(position);
-        return value !== " " && value !== "";
-      }),
-      colors.highlight
-    );
-  }
+  // Highlight the uncommitted scratch layer (shape tools' preview and text that
+  // has been typed but not yet confirmed with Enter) so it reads as pending.
+  highlightCells(
+    scratch.keys().filter((position) => {
+      const value = scratch.get(position);
+      return value !== " " && value !== "";
+    }),
+    colors.highlight
+  );
   for (const [position, value] of scratch.entries()) {
     text(position, value, scratch.get(position.right()) === TRAIL ? 2 : 1);
   }

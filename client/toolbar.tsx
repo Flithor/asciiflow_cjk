@@ -119,6 +119,14 @@ export function Toolbar() {
   const showSecondRow =
     panel !== null || showFreeformPicker || showTextPanel || showBoxStylePanel;
 
+  // Text typed in input mode but not yet confirmed with Enter: keep a reminder
+  // pinned at the bottom until it is committed (or the text tool is left).
+  const textInputPending =
+    !isShared &&
+    selectedToolMode === ToolMode.TEXT &&
+    store.textMode === "input" &&
+    store.currentCanvas.scratch.size() > 0;
+
   return (
     <div className={styles.topBarWrapper}>
     <div className={styles.topBar} ref={topBarRef}>
@@ -236,6 +244,12 @@ export function Toolbar() {
           {showBoxStylePanel && <BoxStylePanel />}
         </div>
       )}
+      <Toast
+        open={textInputPending}
+        message="press enter to confirm input"
+        duration={0}
+        onClose={() => {}}
+      />
     </div>
   );
 }
