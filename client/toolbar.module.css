@@ -271,7 +271,7 @@
   color: var(--color-text);
 }
 
-/* --- Text panel (in second row) --- */
+/* --- Box style panel (in second row) --- */
 
 .textPanel {
   display: flex;
@@ -312,16 +312,6 @@
 
 .textModeBtn:hover {
   color: var(--color-text);
-}
-
-.textModeBtnActive {
-  color: var(--color-warning);
-  font-weight: bold;
-}
-
-.textLoremTrigger {
-  display: inline-flex;
-  align-items: center;
 }
 
 .boxStyleBtnActive {

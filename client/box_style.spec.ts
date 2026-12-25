@@ -24,8 +24,6 @@ function reset(boxStyle: BoxStyleId = "unicode") {
       route: DrawingId.local(null),
       selectedToolMode: ToolMode.BOX,
       freeformCharacter: "x",
-      textMode: "input",
-      loremLanguage: "en",
       boxStyle,
       altPressed: false,
       currentCursor: "default",

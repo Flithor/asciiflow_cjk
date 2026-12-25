@@ -3,12 +3,10 @@ import { DrawBox } from "#asciiflow/client/draw/box";
 import { DrawFreeform } from "#asciiflow/client/draw/freeform";
 import { IDrawFunction } from "#asciiflow/client/draw/function";
 import { DrawLine } from "#asciiflow/client/draw/line";
-import { DrawLorem } from "#asciiflow/client/draw/lorem";
 import { DrawNull } from "#asciiflow/client/draw/null";
 import { DrawSelect } from "#asciiflow/client/draw/select";
 import { DrawText } from "#asciiflow/client/draw/text";
 import { IExportConfig } from "#asciiflow/client/export";
-import { loadLoremBank } from "#asciiflow/client/lorem";
 import {
   CHAR_PIXELS_H,
   CHAR_PIXELS_V,
@@ -32,9 +30,6 @@ export enum ToolMode {
   LINES = 4,
   TEXT = 7,
 }
-
-/** Text tool behaviour: type with the caret, or drag-fill a lorem ipsum block. */
-export type TextMode = "input" | "lorem";
 
 export interface IModifierKeys {
   shift?: boolean;
@@ -136,8 +131,6 @@ export interface AppState {
   // Tool state
   selectedToolMode: ToolMode;
   freeformCharacter: string;
-  textMode: TextMode;
-  loremLanguage: string;
   boxStyle: BoxStyleId;
   altPressed: boolean;
   currentCursor: string;
@@ -164,8 +157,6 @@ function initialState(): AppState {
     route: DrawingId.local(null),
     selectedToolMode: ToolMode.BOX,
     freeformCharacter: "x",
-    textMode: readPersistent("textMode", "input") as TextMode,
-    loremLanguage: readPersistent("loremLanguage", "en"),
     boxStyle: readPersistent("boxStyle", "unicode") as BoxStyleId,
     altPressed: false,
     currentCursor: "default",
@@ -211,7 +202,6 @@ const arrowTool = new DrawLine(true);
 const selectTool = new DrawSelect();
 const freeformTool = new DrawFreeform();
 const textTool = new DrawText();
-const loremTool = new DrawLorem();
 const nullTool = new DrawNull();
 
 // ---------------------------------------------------------------------------
@@ -260,7 +250,6 @@ export const store = {
   selectTool,
   freeformTool,
   textTool,
-  loremTool,
   nullTool,
 
   undo() {
@@ -298,37 +287,6 @@ export const store = {
   },
   setFreeformCharacter(value: string) {
     useAppStore.setState({ freeformCharacter: value });
-  },
-
-  // Text tool mode (input caret vs. lorem ipsum drag-fill)
-  get textMode(): TextMode {
-    return useAppStore.getState().textMode ?? "input";
-  },
-  setTextMode(value: TextMode) {
-    const state = useAppStore.getState();
-    if (store.textMode === value) return;
-    const selection = store.currentCanvas.selection;
-    if (state.selectedToolMode === ToolMode.TEXT) store.currentTool.cleanup();
-    setPersistent("textMode", value);
-    if (state.selectedToolMode === ToolMode.TEXT) {
-      const tool = store.currentTool;
-      if (selection && tool.adoptSelection) {
-        tool.adoptSelection(selection);
-      } else if (store.currentCanvas.selection) {
-        store.currentCanvas.clearSelection();
-      }
-    }
-  },
-
-  // Lorem ipsum language (persistent; non-base word lists load on demand)
-  get loremLanguage(): string {
-    return useAppStore.getState().loremLanguage ?? "en";
-  },
-  setLoremLanguage(value: string) {
-    if (store.loremLanguage === value) return;
-    setPersistent("loremLanguage", value);
-    // Start fetching the word list in the background.
-    void loadLoremBank(value);
   },
 
   // Box-drawing character style used by the box / line / arrow tools
@@ -394,9 +352,7 @@ export const store = {
       : mode === ToolMode.FREEFORM
       ? freeformTool
       : mode === ToolMode.TEXT
-      ? store.textMode === "lorem"
-        ? loremTool
-        : textTool
+      ? textTool
       : mode === ToolMode.SELECT
       ? selectTool
       : nullTool;
