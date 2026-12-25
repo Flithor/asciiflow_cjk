@@ -114,6 +114,17 @@ export function Toolbar() {
   const showSecondRow =
     panel !== null || showFreeformPicker || showBoxStylePanel;
 
+  // Text typed (input mode) but not yet confirmed with Enter: keep a reminder
+  // pinned at the bottom until it is committed (or the text tool is left).
+  // `currentTool === textTool` covers both builds: the caret text tool is only
+  // active in input mode (lorem/template use their own tools), and where those
+  // modes do not exist it is simply always the text tool.
+  const textInputPending =
+    !isShared &&
+    selectedToolMode === ToolMode.TEXT &&
+    store.currentTool === store.textTool &&
+    store.currentCanvas.scratch.size() > 0;
+
   return (
     <div className={styles.topBarWrapper}>
     <div className={styles.topBar} ref={topBarRef}>
@@ -230,6 +241,12 @@ export function Toolbar() {
           {showBoxStylePanel && <BoxStylePanel />}
         </div>
       )}
+      <Toast
+        open={textInputPending}
+        message="press enter to confirm input"
+        duration={0}
+        onClose={() => {}}
+      />
     </div>
   );
 }
